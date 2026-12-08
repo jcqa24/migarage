@@ -1,0 +1,59 @@
+// API de Migarage: un solo servicio con los módulos circula y multas.
+import express from 'express';
+import { randomUUID } from 'node:crypto';
+import { fileURLToPath } from 'node:url';
+import { crearAuthBearer, crearAuthAdmin } from './comun/auth.js';
+import { crearLimitador } from './comun/limite.js';
+import { manejadorErrores, rutaNoEncontrada } from './comun/errores.js';
+import { crearModuloCircula } from './modulos/circula/rutas.js';
+import { crearModuloMultas } from './modulos/multas/rutas.js';
+
+/**
+ * @param {object} deps
+ * @param {object} deps.circula       dependencias de crearModuloCircula ({ repo, fuenteContingencia, reloj, ... })
+ * @param {object} deps.multas        dependencias de crearModuloMultas ({ repo, fuentes, ... })
+ * @param {Function} [deps.saludBd]   async () => void; lanza si la BD no responde
+ * @param {Function} [deps.authBearer] middleware de autenticación de la app
+ * @param {Function} [deps.authAdmin]  middleware de autenticación de administración
+ * @param {number} [deps.peticionesPorMinuto] límite general por usuario
+ * @param {boolean} [deps.paginaPrueba] sirve /public (página de prueba de multas)
+ */
+export function crearApp({
+  circula,
+  multas,
+  saludBd = async () => {},
+  authBearer = crearAuthBearer(),
+  authAdmin = crearAuthAdmin(),
+  peticionesPorMinuto = Number(process.env.PETICIONES_POR_MIN ?? 60),
+  paginaPrueba = process.env.NODE_ENV !== 'production',
+}) {
+  const modCircula = crearModuloCircula(circula);
+  const modMultas = crearModuloMultas(multas);
+
+  const app = express();
+  app.disable('x-powered-by');
+  // Detrás de nginx en la misma máquina: confiar solo en el proxy local para req.ip
+  app.set('trust proxy', process.env.TRUST_PROXY ?? 'loopback');
+  app.use((req, res, next) => {
+    req.id = req.get('x-request-id') || randomUUID();
+    res.set('X-Request-Id', req.id);
+    next();
+  });
+  app.use(express.json({ limit: '50kb' }));
+
+  app.get('/salud', async (_req, res) => {
+    await saludBd();
+    res.json({ ok: true, circula: await modCircula.salud(), multas: await modMultas.salud() });
+  });
+
+  if (paginaPrueba) app.use(express.static(fileURLToPath(new URL('../public', import.meta.url))));
+
+  const limiteGeneral = crearLimitador({ max: peticionesPorMinuto, nombre: 'general' });
+  app.use('/v1/circula', authBearer, limiteGeneral, modCircula.publico);
+  app.use('/v1/multas', authBearer, limiteGeneral, modMultas.publico);
+  app.use('/v1/admin', authAdmin, modCircula.admin);
+
+  app.use(rutaNoEncontrada);
+  app.use(manejadorErrores);
+  return app;
+}

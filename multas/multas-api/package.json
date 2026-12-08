@@ -1,0 +1,14 @@
+{
+  "name": "gevhe-multas-api",
+  "version": "0.1.0",
+  "description": "API propia para consultar infracciones vehiculares por placa (CDMX) sin APIs de terceros",
+  "type": "module",
+  "main": "src/server.js",
+  "engines": { "node": ">=20" },
+  "scripts": {
+    "start": "node src/server.js",
+    "test": "node --test test/*.test.js"
+  },
+  "license": "UNLICENSED",
+  "private": true
+}
