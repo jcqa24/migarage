@@ -1,0 +1,11 @@
+node_modules/
+.env
+coverage/
+.DS_Store
+*.log
+data/raw/*
+data/processed/*
+data/reports/*
+!data/raw/.gitkeep
+!data/processed/.gitkeep
+!data/reports/.gitkeep
