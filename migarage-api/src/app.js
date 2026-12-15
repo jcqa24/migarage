@@ -2,6 +2,7 @@
 import express from 'express';
 import { randomUUID } from 'node:crypto';
 import { fileURLToPath } from 'node:url';
+import { readFile } from 'node:fs/promises';
 import { crearAuthBearer, crearAuthAdmin } from './comun/auth.js';
 import { crearLimitador } from './comun/limite.js';
 import { manejadorErrores, rutaNoEncontrada } from './comun/errores.js';
@@ -27,7 +28,7 @@ export function crearApp({
   authBearer = crearAuthBearer(),
   authAdmin = crearAuthAdmin(),
   peticionesPorMinuto = Number(process.env.PETICIONES_POR_MIN ?? 60),
-  paginaPrueba = process.env.NODE_ENV !== 'production',
+  paginaPrueba = process.env.SERVIR_FRONTEND === 'true' || process.env.NODE_ENV !== 'production',
 }) {
   const modCircula = crearModuloCircula(circula);
   const modMultas = crearModuloMultas(multas);
@@ -50,7 +51,19 @@ export function crearApp({
     res.json({ ok: true, circula: await modCircula.salud(), multas: await modMultas.salud() });
   });
 
-  if (paginaPrueba) app.use(express.static(fileURLToPath(new URL('../public', import.meta.url))));
+  if (paginaPrueba) {
+    const indexHtml = fileURLToPath(new URL('../public/index.html', import.meta.url));
+    app.get('/', async (_req, res, next) => {
+      try {
+        const demoToken = String(process.env.DEMO_ACCESS_TOKEN || '').replace(/[&<>"']/g, c => ({
+          '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;',
+        })[c]);
+        const html = await readFile(indexHtml, 'utf8');
+        res.set('Cache-Control', 'no-store').type('html').send(html.replaceAll('__DEMO_ACCESS_TOKEN__', demoToken));
+      } catch (error) { next(error); }
+    });
+    app.use(express.static(fileURLToPath(new URL('../public', import.meta.url))));
+  }
   app.use('/api/v1', verificacion);
 
   const limiteGeneral = crearLimitador({ max: peticionesPorMinuto, nombre: 'general' });

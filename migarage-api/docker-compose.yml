@@ -1,0 +1,43 @@
+services:
+  api:
+    build: .
+    restart: unless-stopped
+    depends_on:
+      mysql:
+        condition: service_healthy
+    ports:
+      - "3006:3006"
+    environment:
+      NODE_ENV: production
+      PORT: 3006
+      SERVIR_FRONTEND: "true"
+      TRUST_PROXY: loopback
+      JWT_SECRET: ${JWT_SECRET:?Define JWT_SECRET en .env}
+      # Token precargado en la pagina (solo demo). Debe estar firmado con JWT_SECRET.
+      DEMO_ACCESS_TOKEN: ${DEMO_ACCESS_TOKEN:-}
+      ADMIN_API_KEYS: ${ADMIN_API_KEYS:-}
+      DB_HOST: mysql
+      DB_PORT: 3306
+      DB_USER: ${MIGARAGE_DB_USER:-migarage}
+      DB_PASSWORD: ${MIGARAGE_DB_PASSWORD:-local_migarage_password}
+      DB_NAME: ${MIGARAGE_DB_NAME:-migarage}
+    command: ["sh", "-c", "npm run db:up && npm start"]
+
+  mysql:
+    image: mysql:8.4
+    restart: unless-stopped
+    environment:
+      MYSQL_DATABASE: ${MIGARAGE_DB_NAME:-migarage}
+      MYSQL_USER: ${MIGARAGE_DB_USER:-migarage}
+      MYSQL_PASSWORD: ${MIGARAGE_DB_PASSWORD:-local_migarage_password}
+      MYSQL_ROOT_PASSWORD: ${MIGARAGE_DB_ROOT_PASSWORD:-local_root_password}
+    volumes:
+      - migarage_mysql:/var/lib/mysql
+    healthcheck:
+      test: ["CMD-SHELL", "mysqladmin ping -h 127.0.0.1 -uroot -p$${MYSQL_ROOT_PASSWORD} --silent"]
+      interval: 5s
+      timeout: 5s
+      retries: 20
+
+volumes:
+  migarage_mysql:

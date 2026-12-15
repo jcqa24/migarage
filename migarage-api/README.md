@@ -1,13 +1,42 @@
 # migarage-api
 
-API de la app Migarage. Un solo servicio con dos módulos:
+API de la app Migarage. Un solo servicio, con consultas limitadas por ahora a Ciudad de México:
 
 - **circula**: dice si un vehículo circula en CDMX (Hoy No Circula, contingencias Fase I/II, horario 05:00–22:00, zona `America/Mexico_City`).
-- **multas**: consulta infracciones por placa en el portal oficial de la SAF CDMX (con CAPTCHA que teclea el usuario).
-- **consulta general**: agrega circulación, días restringidos, multas y calendario de verificación 2027 en una sola respuesta.
-- **verificación**: sirve el catálogo de estados y el calendario 2027 desde el mismo servidor.
+- **multas**: consulta infracciones de CDMX en el portal de la SAF (con CAPTCHA que teclea el usuario).
+- **consulta general**: agrega circulación, días restringidos, multas CDMX y calendario de verificación 2027 en una sola respuesta.
+- **verificación**: sirve el calendario 2027 de CDMX desde el mismo servidor.
 
 Stack: Node ≥ 22, Express 5, MySQL 8 / MariaDB (`mysql2`). El diseño completo está en [docs/DISENO.md](docs/DISENO.md).
+
+## Docker local
+
+Desde esta carpeta, inicia la API y MySQL con:
+
+```bash
+docker compose up --build
+```
+
+La página se sirve en `http://localhost:3006/` y la comprobación de salud está en `/salud`. Docker Compose crea un volumen persistente `migarage_mysql` y ejecuta las migraciones antes de arrancar la API. Las credenciales predeterminadas del Compose son solo para desarrollo local; puedes cambiarlas con `MIGARAGE_DB_USER`, `MIGARAGE_DB_PASSWORD`, `MIGARAGE_DB_NAME` y `MIGARAGE_DB_ROOT_PASSWORD` en `.env`.
+
+Para una demostración rápida sin iniciar MySQL, ejecuta `npm run demo`. Este modo usa almacenamiento temporal en memoria y sirve el token de `DEMO_ACCESS_TOKEN` precargado en la página. Se pierden las consultas guardadas al apagar el proceso.
+
+## Desplegar en Railway
+
+Configura el directorio raíz del servicio en `migarage-api`. Railway usará el `Dockerfile`, aplicará `npm run db:up` antes de cada despliegue y comprobará `/salud`.
+
+Agrega un servicio **MySQL** en el mismo proyecto Railway y referencia sus variables en el servicio de la API:
+
+```text
+MYSQL_URL=${{MySQL.MYSQL_URL}}
+JWT_SECRET=<el mismo secreto HS256 que usa la aplicación>
+ADMIN_API_KEYS=<clave privada para las rutas administrativas; opcional>
+DEMO_ACCESS_TOKEN=<JWT firmado con JWT_SECRET para precargar la página; opcional, solo demo>
+```
+
+Reemplaza `MySQL` por el nombre real del servicio de base de datos. La API entiende `MYSQL_URL` y también las variables individuales `MYSQLHOST`, `MYSQLPORT`, `MYSQLUSER`, `MYSQLPASSWORD` y `MYSQLDATABASE`. Railway mantiene la base en un servicio persistente separado; no guardes MySQL dentro del contenedor de la API, porque los contenedores de despliegue se reemplazan. El Compose local sí incluye MySQL en otro contenedor con volumen persistente.
+
+Railway asigna el puerto mediante `PORT`. El contenedor sirve la página en producción; las rutas de consulta requieren un JWT válido firmado con el mismo `JWT_SECRET` de la app.
 
 ## Instalación (VPS, una instancia)
 
@@ -87,6 +116,10 @@ Devuelve las fechas en que no circula (hasta 90 días), con sus motivos y la reg
 
 Último resultado guardado, sin pedir CAPTCHA. Si nunca se ha consultado esa placa, responde `404 SIN_CONSULTAS`.
 
+### Consulta desde la página integrada
+
+La consulta general y el formulario están limitados a Ciudad de México (`CMX`). Las consultas de multas usan el portal de la SAF y pueden requerir que la persona resuelva su CAPTCHA. Los demás estados no se consultan por ahora.
+
 En Flutter: `Image.memory(base64Decode(r['captcha']['base64']))`. Usa un timeout HTTP de unos 30 s en el paso 2.
 
 Errores: `PLACA_INVALIDA` 400 · `ESTADO_NO_SOPORTADO` 400 · `CONSULTA_NO_ENCONTRADA` / `SIN_CONSULTAS` 404 · `CAPTCHA_INCORRECTO` / `SESION_EXPIRADA` / `PLACA_RECHAZADA` 422 · `DEMASIADAS_PETICIONES` 429 · `PORTAL_NO_DISPONIBLE` / `RESPUESTA_NO_RECONOCIDA` 502 · `SERVICIO_OCUPADO` 503 · `TIEMPO_AGOTADO` 504.
@@ -111,7 +144,7 @@ Recibe una placa y consulta en paralelo circulación actual, los próximos 30 d�
 }
 ```
 
-`holograma` es obligatorio (`00`, `0`, `1`, `2` o `exento`). `estado_registro` usa claves de tres letras del calendario (por ejemplo `CMX`, `MEX`); `tipo_vehiculo` acepta `private`, `public_transport` o `cargo`. `municipio` es opcional.
+`holograma` es obligatorio (`00`, `0`, `1`, `2` o `exento`). Por ahora, `estado_registro` y `estado_multas` aceptan solo `CMX`. `tipo_vehiculo` acepta `private`, `public_transport` o `cargo`.
 
 La respuesta tiene `estado_general` (`completo`, `parcial` o `no_disponible`) y `servicios` con `circulacion`, `dias_no_circula`, `multas`, `verificacion` y `tenencia`. Multas puede venir en estado `requiere_captcha`.
 
@@ -153,7 +186,7 @@ src/
   modulos/multas/   rutas, repos, fuentes/cdmx.js, lib/
 BD/Juan/     migraciones AAAA_MM_DD_<nombre>_up.sql / _down.sql
 test/        circula/ y multas/ (con portal simulado)
-public/      página de prueba de multas (solo fuera de producción)
+public/      página web servida por la API cuando SERVIR_FRONTEND=true
 ```
 
 Para agregar otro estado en multas, crea un módulo en `src/modulos/multas/fuentes/` con `iniciar()` y `consultar()` y regístralo en `fuentes`.
@@ -172,7 +205,7 @@ npm test                                            # unitarios + API (repos en 
 DB_USER=root DB_TEST_NAME=migarage_test npm test    # además, integración con MySQL real (base vacía)
 ```
 
-## Pendiente antes de producción
+## Pendiente antes de ampliar cobertura
 
 1. **Calibrar el parser de multas con HTML real** (con y sin multas). Arranca con `DEBUG_HTML_DIR=./muestras` y ajusta `MAPA` / `interpretar()` en `src/modulos/multas/fuentes/cdmx.js`.
 2. **Validar las reglas de contingencia** contra el programa vigente de la CAMe.
