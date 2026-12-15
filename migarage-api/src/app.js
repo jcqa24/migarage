@@ -7,6 +7,8 @@ import { crearLimitador } from './comun/limite.js';
 import { manejadorErrores, rutaNoEncontrada } from './comun/errores.js';
 import { crearModuloCircula } from './modulos/circula/rutas.js';
 import { crearModuloMultas } from './modulos/multas/rutas.js';
+import { crearModuloConsultaGeneral } from './modulos/consulta-general/rutas.js';
+import { crearModuloVerificacion } from './modulos/verificacion/rutas.js';
 
 /**
  * @param {object} deps
@@ -29,6 +31,8 @@ export function crearApp({
 }) {
   const modCircula = crearModuloCircula(circula);
   const modMultas = crearModuloMultas(multas);
+  const consultaGeneral = crearModuloConsultaGeneral();
+  const verificacion = crearModuloVerificacion();
 
   const app = express();
   app.disable('x-powered-by');
@@ -47,10 +51,12 @@ export function crearApp({
   });
 
   if (paginaPrueba) app.use(express.static(fileURLToPath(new URL('../public', import.meta.url))));
+  app.use('/api/v1', verificacion);
 
   const limiteGeneral = crearLimitador({ max: peticionesPorMinuto, nombre: 'general' });
   app.use('/v1/circula', authBearer, limiteGeneral, modCircula.publico);
   app.use('/v1/multas', authBearer, limiteGeneral, modMultas.publico);
+  app.use('/v1/consulta-general', authBearer, limiteGeneral, consultaGeneral);
   app.use('/v1/admin', authAdmin, modCircula.admin);
 
   app.use(rutaNoEncontrada);

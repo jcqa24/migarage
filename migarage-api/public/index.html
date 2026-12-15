@@ -1,195 +1,48 @@
 <!doctype html>
 <html lang="es">
 <head>
-<meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Consulta de multas CDMX · GEVHE</title>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="theme-color" content="#102b25"><title>Migarage · Consulta vehicular</title>
 <style>
-  :root { --verde: #0f6b4f; --gris: #6b7280; --borde: #e5e7eb; --rojo: #b42318; }
-  * { box-sizing: border-box; }
-  body { font-family: system-ui, -apple-system, Segoe UI, Roboto, sans-serif; margin: 0; background: #f6f7f9; color: #111827; }
-  main { max-width: 760px; margin: 32px auto; padding: 0 16px; }
-  h1 { font-size: 22px; margin: 0 0 4px; }
-  .sub { color: var(--gris); margin: 0 0 20px; font-size: 14px; }
-  .card { background: #fff; border: 1px solid var(--borde); border-radius: 12px; padding: 20px; margin-bottom: 16px; }
-  label { display: block; font-size: 13px; color: var(--gris); margin-bottom: 6px; }
-  input { width: 100%; padding: 10px 12px; font-size: 16px; border: 1px solid var(--borde); border-radius: 8px; }
-  input.placa { text-transform: uppercase; letter-spacing: 1px; }
-  .fila { display: flex; gap: 12px; align-items: end; }
-  .fila > div { flex: 1; }
-  button { background: var(--verde); color: #fff; border: 0; border-radius: 8px; padding: 11px 18px; font-size: 15px; cursor: pointer; white-space: nowrap; }
-  button.sec { background: #fff; color: var(--verde); border: 1px solid var(--verde); }
-  button:disabled { opacity: .5; cursor: wait; }
-  .captcha img { height: 60px; border: 1px solid var(--borde); border-radius: 6px; background: #fff; }
-  .msg { font-size: 14px; margin-top: 12px; }
-  .error { color: var(--rojo); }
-  .oculto { display: none; }
-  .resumen { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 12px; }
-  .dato { border: 1px solid var(--borde); border-radius: 10px; padding: 12px; }
-  .dato b { display: block; font-size: 22px; margin-top: 4px; }
-  .dato.alerta b { color: var(--rojo); }
-  table { width: 100%; border-collapse: collapse; font-size: 14px; margin-top: 12px; }
-  th, td { text-align: left; padding: 8px; border-bottom: 1px solid var(--borde); vertical-align: top; }
-  th { color: var(--gris); font-weight: 600; }
-  details { margin-top: 12px; font-size: 13px; }
-  pre { white-space: pre-wrap; background: #f3f4f6; padding: 12px; border-radius: 8px; overflow: auto; }
-</style>
-</head>
-<body>
-<main>
-  <h1>Consulta de multas CDMX</h1>
-  <p class="sub">Fuente: portal oficial de la Secretaría de Administración y Finanzas.</p>
+:root{color-scheme:light;--ink:#102b25;--muted:#64736d;--line:#dce5df;--paper:#f4f6f1;--green:#176b4a;--lime:#d7f27c;--red:#a83d31;--amber:#936313}*{box-sizing:border-box}body{margin:0;background:var(--paper);color:var(--ink);font:15px/1.5 Inter,ui-sans-serif,system-ui,-apple-system,"Segoe UI",sans-serif}button,input,select{font:inherit}button{cursor:pointer}.shell{max-width:1060px;margin:auto;padding:24px 22px 64px}.top{display:flex;justify-content:space-between;align-items:center;margin-bottom:35px}.brand{font-size:19px;font-weight:800;letter-spacing:-.04em}.brand i{font-style:normal;color:var(--green)}.eyebrow{text-transform:uppercase;letter-spacing:.13em;font-size:11px;color:var(--green);font-weight:750}.hero{max-width:690px;margin:0 0 24px}.hero h1{font-size:clamp(34px,6vw,58px);letter-spacing:-.055em;line-height:1.02;margin:10px 0 12px}.hero p{color:var(--muted);margin:0}.panel,.card{background:white;border:1px solid var(--line);border-radius:16px}.panel{padding:20px;margin-bottom:18px}.grid{display:grid;grid-template-columns:1.4fr 1fr 1fr;gap:13px;align-items:end}.field label{display:block;font-size:12px;font-weight:700;margin-bottom:6px}.field input,.field select,.token input,.captcha-input{width:100%;border:1px solid var(--line);border-radius:9px;padding:11px 12px;background:#fff;color:var(--ink);outline:none}.field input:focus,.field select:focus,.token input:focus,.captcha-input:focus{border-color:var(--green);box-shadow:0 0 0 3px #176b4a18}.plate{text-transform:uppercase;letter-spacing:.08em;font-size:18px!important;font-weight:750}.btn{border:0;background:var(--green);color:white;border-radius:9px;padding:12px 17px;font-weight:750;min-height:45px}.btn:hover{background:#105438}.btn:disabled{opacity:.55;cursor:wait}.submit{width:100%;margin-top:14px}.advanced{margin-top:14px;border-top:1px solid var(--line);padding-top:10px}.advanced summary{font-size:12px;color:var(--muted);cursor:pointer}.token{margin-top:12px;display:grid;grid-template-columns:1fr 1fr;gap:12px}.hint{font-size:12px;color:var(--muted);margin:5px 0 0}.status{min-height:23px;color:var(--muted);font-size:13px;margin-top:10px}.status.error{color:var(--red)}.status.good{color:var(--green)}.cards{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:14px}.card{padding:19px;min-height:154px}.card-head{display:flex;justify-content:space-between;align-items:center;margin-bottom:14px}.card h2{font-size:16px;margin:0;letter-spacing:-.02em}.tag{font-size:10px;text-transform:uppercase;letter-spacing:.1em;font-weight:800;color:var(--muted);background:#eef2ec;border-radius:99px;padding:5px 8px}.value{font-size:26px;line-height:1.15;font-weight:780;letter-spacing:-.04em;margin:8px 0}.detail{font-size:13px;color:var(--muted);margin:0}.placeholder{color:#87928c}.wide{grid-column:1/-1}.list{margin:10px 0 0;padding:0;list-style:none}.list li{padding:9px 0;border-top:1px solid #edf0eb;font-size:13px}.row{display:flex;justify-content:space-between;gap:12px}.amount{font-weight:750;white-space:nowrap}.notice{background:#f7f5e9;border:1px solid #eee5bf;border-radius:10px;padding:12px;font-size:13px;color:#685526}.captcha{display:flex;gap:10px;align-items:center;flex-wrap:wrap}.captcha img{height:56px;max-width:190px;border:1px solid var(--line);border-radius:6px}.captcha-input{width:160px}.small{padding:9px 12px;min-height:40px}.hidden{display:none!important}.footer{margin-top:18px;color:var(--muted);font-size:12px}.empty{color:#87928c;font-size:14px}.results{margin-top:20px}.tenure{background:#f8f7f1}.linklike{color:var(--green);font-weight:700}@media(max-width:720px){.grid{grid-template-columns:1fr 1fr}.grid .field:first-child{grid-column:1/-1}.cards{grid-template-columns:1fr}.wide{grid-column:auto}.top{margin-bottom:25px}.panel{padding:15px}.token{grid-template-columns:1fr}}
+</style></head>
+<body><main class="shell">
+<header class="top"><div class="brand">mi<i>garage</i></div><div class="eyebrow">Tu auto, al día</div></header>
+<section class="hero"><div class="eyebrow">Consulta vehicular</div><h1>Todo sobre tu placa,<br>en un solo lugar.</h1><p>Revisa restricciones, calendario de verificación y multas registradas.</p></section>
+<section class="panel"><div class="grid">
+<div class="field"><label for="plate">Número de placa</label><input id="plate" class="plate" maxlength="10" placeholder="ABC1234" autocomplete="off"></div>
+<div class="field"><label for="hologram">Holograma</label><select id="hologram"><option value="">Selecciona</option><option value="00">00</option><option value="0">0</option><option value="1">1</option><option value="2">2</option><option value="exento">Exento</option></select></div>
+<div class="field"><label for="state">Estado de registro</label><select id="state"><option value="CMX">Ciudad de México</option></select></div>
+</div><div class="grid" style="margin-top:12px"><div class="field"><label for="vehicleType">Tipo de vehículo</label><select id="vehicleType"><option value="private">Particular</option><option value="public_transport">Transporte público</option><option value="cargo">Carga</option></select></div><div class="field"><label for="municipality">Municipio (si aplica)</label><input id="municipality" placeholder="Opcional"></div><div class="field"><label>&nbsp;</label><button class="btn" id="search">Consultar placa</button></div></div>
+<details class="advanced"><summary>Configuración de conexión y acceso</summary><div class="token"><div class="field"><label for="apiBase">URL API Migarage</label><input id="apiBase" value="" placeholder="Misma dirección de esta página"><p class="hint">Deja vacío si esta página la sirve la API.</p></div><div class="field"><label for="jwt">Token de acceso (JWT)</label><input id="jwt" type="password" placeholder="Bearer token de la aplicación (si aplica)"><p class="hint">El token se conserva solo en esta sesión. La URL de verificación se configura en el servidor con VERIFICATION_API_URL.</p></div></div></details>
+<div id="queryStatus" class="status" aria-live="polite"></div></section>
 
-  <section class="card" id="paso1">
-    <div class="fila">
-      <div>
-        <label for="placa">Placa</label>
-        <input id="placa" class="placa" maxlength="10" placeholder="ABC1234" autocomplete="off">
-      </div>
-      <button id="btnBuscar">Buscar</button>
-    </div>
-    <details>
-      <summary>Token (JWT)</summary>
-      <input id="apikey" placeholder="Bearer token de la app (vacío si no hay JWT_SECRET)" style="margin-top:8px">
-    </details>
-    <div id="msg1" class="msg"></div>
-  </section>
-
-  <section class="card oculto" id="paso2">
-    <label>Escribe el texto de la imagen</label>
-    <div class="fila captcha">
-      <img id="imgCaptcha" alt="CAPTCHA">
-      <div><input id="captcha" autocomplete="off" placeholder="Texto"></div>
-      <button id="btnEnviar">Consultar</button>
-      <button id="btnOtra" class="sec" title="Pedir otra imagen">↻</button>
-    </div>
-    <div id="msg2" class="msg"></div>
-  </section>
-
-  <section class="card oculto" id="paso3">
-    <div id="resultado"></div>
-    <details><summary>Ver JSON</summary><pre id="json"></pre></details>
-  </section>
-</main>
-
+<section class="cards results" id="results">
+<article class="card"><div class="card-head"><h2>Hoy No Circula</h2><span class="tag">CDMX</span></div><div class="value placeholder" id="circulaValue">Esperando placa</div><p class="detail" id="circulaDetail">Ingresa la placa y el holograma para consultar.</p></article>
+<article class="card"><div class="card-head"><h2>Verificación 2027</h2><span class="tag">Calendario</span></div><div class="value placeholder" id="verificationValue">Esperando placa</div><p class="detail" id="verificationDetail">El periodo depende del estado de registro y tipo de vehículo.</p></article>
+<article class="card" id="finesCard"><div class="card-head"><h2>Multas CDMX</h2><span class="tag" id="finesTag">Consulta oficial</span></div><div id="finesValue" class="value placeholder">Esperando placa</div><p id="finesDetail" class="detail">La consulta puede requerir resolver un CAPTCHA del portal.</p><div id="captchaBox" class="hidden" style="margin-top:13px"><div class="captcha"><img id="captchaImage" alt="Imagen CAPTCHA"><input id="captchaText" class="captcha-input" placeholder="Texto de la imagen" autocomplete="off"><button class="btn small" id="sendCaptcha">Enviar</button><button class="btn small" id="refreshCaptcha" title="Nueva imagen">↻</button></div><div id="captchaStatus" class="status"></div></div><ul id="finesList" class="list hidden"></ul></article>
+<article class="card tenure" id="tenureCard"><div class="card-head"><h2>Tenencias</h2><span class="tag">Estado</span></div><div class="value placeholder" id="tenureValue">Sin conexión</div><p class="detail" id="tenureDetail">Se mostrará si el resultado de multas incluye información de tenencia. No hay una consulta independiente de adeudos.</p></article>
+<article class="card wide"><div class="card-head"><h2>Próximos días sin circular</h2><span class="tag">30 días</span></div><div id="daysValue" class="empty">Se muestran después de consultar la placa y el holograma.</div><ul id="daysList" class="list hidden"></ul></article>
+</section><p class="footer">La consulta de verificación puede indicar “pendiente” si el calendario oficial aún no está cargado. Los resultados dependen de la cobertura de cada servicio.</p></main>
 <script>
-  var $ = function (id) { return document.getElementById(id); };
-  var consultaId = null;
-
-  try { $('apikey').value = localStorage.getItem('multas_apikey') || ''; } catch (e) {}
-
-  function api(path, body) {
-    try { localStorage.setItem('multas_apikey', $('apikey').value); } catch (e) {}
-    return fetch(path, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json', Authorization: 'Bearer ' + $('apikey').value },
-      body: JSON.stringify(body)
-    }).then(function (r) { return r.json().then(function (j) { return { status: r.status, j: j }; }); });
-  }
-
-  function mostrarCaptcha(j, aviso) {
-    consultaId = j.consulta_id;
-    $('imgCaptcha').src = j.captcha.data_uri;
-    $('captcha').value = '';
-    $('paso2').classList.remove('oculto');
-    $('msg2').textContent = aviso || '';
-    $('msg2').className = 'msg' + (aviso ? ' error' : '');
-    $('captcha').focus();
-  }
-
-  function error(el, j) {
-    el.textContent = (j.error && j.error.mensaje) || 'Error inesperado';
-    el.className = 'msg error';
-  }
-
-  function buscar() {
-    var placa = $('placa').value.trim();
-    if (!placa) return;
-    $('btnBuscar').disabled = true;
-    $('msg1').textContent = 'Abriendo el portal…'; $('msg1').className = 'msg';
-    $('paso3').classList.add('oculto');
-    api('/v1/multas/consultas', { placa: placa, forzar: true }).then(function (r) {
-      $('btnBuscar').disabled = false;
-      $('msg1').textContent = '';
-      if (r.status === 202) mostrarCaptcha(r.j);
-      else if (r.status === 200) mostrarResultado(r.j);
-      else error($('msg1'), r.j);
-    }).catch(function () { $('btnBuscar').disabled = false; $('msg1').textContent = 'No se pudo conectar con la API'; });
-  }
-
-  function enviar() {
-    var texto = $('captcha').value.trim();
-    if (!texto || !consultaId) return;
-    $('btnEnviar').disabled = true;
-    $('msg2').textContent = 'Consultando…'; $('msg2').className = 'msg';
-    api('/v1/multas/consultas/' + consultaId + '/captcha', { captcha: texto }).then(function (r) {
-      $('btnEnviar').disabled = false;
-      if (r.status === 200) { $('paso2').classList.add('oculto'); mostrarResultado(r.j); }
-      else if (r.status === 422 && r.j.captcha) mostrarCaptcha(r.j, 'El texto no coincidió. Intenta con esta nueva imagen.');
-      else error($('msg2'), r.j);
-    }).catch(function () { $('btnEnviar').disabled = false; $('msg2').textContent = 'No se pudo conectar con la API'; });
-  }
-
-  function dato(titulo, valor, alerta) {
-    var d = document.createElement('div');
-    d.className = 'dato' + (alerta ? ' alerta' : '');
-    d.textContent = titulo;
-    var b = document.createElement('b');
-    b.textContent = valor;
-    d.appendChild(b);
-    return d;
-  }
-
-  function mostrarResultado(j) {
-    var cont = $('resultado');
-    cont.innerHTML = '';
-    var h = document.createElement('h2');
-    h.textContent = 'Placa ' + j.placa;
-    h.style.margin = '0 0 12px';
-    cont.appendChild(h);
-
-    var inf = j.infracciones || {};
-    var san = j.sanciones_ambientales || {};
-    var res = document.createElement('div');
-    res.className = 'resumen';
-    res.appendChild(dato('Infracciones no pagadas', inf.no_pagadas ?? j.total_multas, (inf.no_pagadas || 0) > 0));
-    res.appendChild(dato('Infracciones históricas', inf.total ?? '—'));
-    res.appendChild(dato('Sanciones ambientales', san.no_pagadas ?? '—', (san.no_pagadas || 0) > 0));
-    var TEN = { sin_adeudos: 'Sin adeudos', no_localizada: 'Placa no está en el padrón', con_adeudos: 'Con adeudos', desconocido: 'Revisar' };
-    res.appendChild(dato('Tenencia', TEN[j.tenencia] || '—', j.tenencia === 'con_adeudos'));
-    res.appendChild(dato('Fotocívicas', j.fotocivicas_puntos != null ? j.fotocivicas_puntos + ' puntos' : '—', j.fotocivicas_puntos != null && j.fotocivicas_puntos < 10));
-    if (j.tarjeta_circulacion) res.appendChild(dato('Tarjeta de circulación', j.tarjeta_circulacion.estatus + ' · ' + j.tarjeta_circulacion.vigencia));
-    cont.appendChild(res);
-
-    if (inf.detalle_completo === false) {
-      var aviso = document.createElement('p');
-      aviso.className = 'msg error';
-      aviso.textContent = 'Hay infracciones pendientes pero aún no leemos su detalle. Guarda la muestra para calibrar.';
-      cont.appendChild(aviso);
-    }
-
-    if (j.multas && j.multas.length) {
-      var t = document.createElement('table');
-      var cols = [['folio', 'Folio'], ['fecha', 'Fecha'], ['motivo', 'Motivo'], ['sancion', 'Sanción'], ['monto', 'Monto'], ['estatus', 'Situación']];
-      var thead = t.createTHead().insertRow();
-      cols.forEach(function (c) { var th = document.createElement('th'); th.textContent = c[1]; thead.appendChild(th); });
-      var tb = t.createTBody();
-      j.multas.forEach(function (m) {
-        var tr = tb.insertRow();
-        cols.forEach(function (c) { tr.insertCell().textContent = m[c[0]] ?? ''; });
-      });
-      cont.appendChild(t);
-    }
-
-    $('json').textContent = JSON.stringify(j, null, 2);
-    $('paso3').classList.remove('oculto');
-  }
-
-  $('btnBuscar').addEventListener('click', buscar);
-  $('placa').addEventListener('keydown', function (e) { if (e.key === 'Enter') buscar(); });
-  $('btnEnviar').addEventListener('click', enviar);
-  $('captcha').addEventListener('keydown', function (e) { if (e.key === 'Enter') enviar(); });
-  $('btnOtra').addEventListener('click', buscar);
-</script>
-</body>
-</html>
+const $=id=>document.getElementById(id);let captchaId=null,lastPlate='';
+function base(id){return $(id).value.trim().replace(/\/$/,'')}
+function headers(json=true){const h={};if(json)h['Content-Type']='application/json';const t=$('jwt').value.trim();if(t)h.Authorization='Bearer '+t;return h}
+async function request(url,opts={}){const r=await fetch(url,opts);let j={};try{j=await r.json()}catch{}if(!r.ok){const e=new Error(j?.error?.mensaje||j?.error||j?.message||'No se pudo completar la consulta.');e.code=j?.error?.codigo;e.body=j;throw e}return {status:r.status,data:j}}
+function status(el,msg,kind=''){el.textContent=msg;el.className='status'+(kind?' '+kind:'')}
+function clear(){for(const [v,d] of [['circulaValue','circulaDetail'],['verificationValue','verificationDetail'],['finesValue','finesDetail']]){$(v).textContent='Consultando…';$(v).classList.remove('placeholder');$(d).textContent=''}$('tenureValue').textContent='Sin dato';$('tenureValue').classList.add('placeholder');$('tenureDetail').textContent='No hay una fuente independiente de tenencias.';$('daysValue').textContent='Consultando…';$('daysList').replaceChildren();$('daysList').classList.add('hidden');$('finesList').replaceChildren();$('finesList').classList.add('hidden');$('captchaBox').classList.add('hidden')}
+function fmtDate(s){if(!s)return '';const [y,m,d]=s.split('-').map(Number);return new Date(y,m-1,d).toLocaleDateString('es-MX',{day:'numeric',month:'long',year:'numeric'})}
+async function consultar(){const plate=$('plate').value.trim().toUpperCase().replace(/[^A-Z0-9]/g,'');if(!plate){status($('queryStatus'),'Escribe una placa para continuar.','error');$('plate').focus();return}lastPlate=plate;clear();$('search').disabled=true;status($('queryStatus'),'Consultando los servicios disponibles…');
+const api=base('apiBase'),ver=base('verificationBase')||'http://localhost:3000';const jobs=[];
+if($('hologram').value){jobs.push((async()=>{const r=await request(`${api}/v1/circula/consultas`,{method:'POST',headers:headers(),body:JSON.stringify({placa:plate,holograma:$('hologram').value})});const c=r.data;$('circulaValue').textContent=c.circula?'Sí circulas':'Hoy no circulas';$('circulaValue').style.color=c.circula?'var(--green)':'var(--red)';$('circulaDetail').textContent=(c.motivos||[]).map(x=>x.descripcion).join(' · ')||`Restricción ${c.horario_restriccion?.inicio||'05:00'}–${c.horario_restriccion?.fin||'22:00'} · ${c.dia}`;const days=await request(`${api}/v1/circula/dias-no-circula`,{method:'POST',headers:headers(),body:JSON.stringify({placa,holograma:$('hologram').value,dias:30})});const ul=$('daysList');ul.replaceChildren();if(days.data.dias_no_circula?.length){days.data.dias_no_circula.forEach(x=>{const li=document.createElement('li');li.textContent=`${fmtDate(x.fecha)} · ${x.dia}${x.motivos?.length?' — '+x.motivos.map(m=>m.descripcion).join('; '):''}`;ul.append(li)});ul.classList.remove('hidden');$('daysValue').textContent=`${days.data.dias_no_circula.length} días en los próximos 30`; }else $('daysValue').textContent='No hay días restringidos en los próximos 30 días.'})().catch(e=>{$('circulaValue').textContent=e.code==='HOLOGRAMA_REQUERIDO'?'Selecciona holograma':'No disponible';$('circulaDetail').textContent=e.message;$('daysValue').textContent='No se pudo consultar el calendario.'}) )}else{$('circulaValue').textContent='Falta holograma';$('circulaDetail').textContent='Selecciona el holograma para calcular la restricción.';$('daysValue').textContent='Selecciona el holograma para ver los próximos días.'}
+jobs.push((async()=>{const qs=new URLSearchParams({state:$('state').value,plate,vehicleType:$('vehicleType').value});if($('municipality').value.trim())qs.set('municipality',$('municipality').value.trim());const {data}=await request(`${ver}/api/v1/verification/calendar?${qs}`);const v=data.verification;$('verificationValue').textContent=({scheduled:'Periodo programado',exempt:'Exento',voluntary:'Voluntaria',pending:'Calendario pendiente',not_applicable:'No aplica',unknown:'Sin determinar'})[v.status]||v.status;$('verificationDetail').textContent=v.period?`${fmtDate(v.period.start)} al ${fmtDate(v.period.end)}${v.message?' · '+v.message:''}`:(v.message||`Terminación de placa: ${v.plateEnding??'—'}`)})().catch(e=>{$('verificationValue').textContent='No disponible';$('verificationDetail').textContent=e.message}));
+jobs.push(consultarMultas(plate));await Promise.allSettled(jobs);$('search').disabled=false;status($('queryStatus'),`Consulta terminada para ${plate}.`,'good')}
+async function consultarMultas(plate){$('finesValue').textContent='Consultando…';try{const {data}=await request(`${base('apiBase')}/v1/multas/consultas`,{method:'POST',headers:headers(),body:JSON.stringify({placa:plate,estado:'cdmx'})});if(data.estatus==='requiere_captcha'){showCaptcha(data);$('finesValue').textContent='Verificación requerida';$('finesDetail').textContent='Escribe los caracteres de la imagen para consultar el portal.'}else showFineResult(data)}catch(e){$('finesValue').textContent=e.code==='NO_AUTORIZADO'?'Acceso requerido':'No disponible';$('finesDetail').textContent=e.code==='NO_AUTORIZADO'?'Configura el JWT de tu aplicación en “Configuración de conexión y acceso”.':e.message}}
+function showCaptcha(data){captchaId=data.consulta_id;$('captchaImage').src=data.captcha.data_uri;$('captchaText').value='';$('captchaBox').classList.remove('hidden');status($('captchaStatus'),'La sesión CAPTCHA expira en '+data.expira_en_segundos+' segundos.')}
+function showFineResult(d){$('captchaBox').classList.add('hidden');const inf=d.infracciones||{};const count=inf.no_pagadas??d.total_multas??0;$('finesValue').textContent=count===0?'Sin multas pendientes':`${count} multa${count===1?'':'s'} pendiente${count===1?'':'s'}`;$('finesValue').style.color=count?'var(--red)':'var(--green)';$('finesDetail').textContent=`Consultado ${d.consultado_en?new Date(d.consultado_en).toLocaleString('es-MX'):''}${d.monto_total!=null?' · Total '+new Intl.NumberFormat('es-MX',{style:'currency',currency:'MXN'}).format(d.monto_total):''}`;const ul=$('finesList');ul.replaceChildren();(d.multas||[]).forEach(m=>{const li=document.createElement('li');const row=document.createElement('div');row.className='row';const title=document.createElement('span');title.textContent=[m.fecha,m.folio,m.motivo].filter(Boolean).join(' · ');const amount=document.createElement('span');amount.className='amount';amount.textContent=m.monto||m.sancion||'';row.append(title,amount);li.append(row);ul.append(li)});if(d.multas?.length)ul.classList.remove('hidden');if(d.tenencia){$('tenureValue').textContent=({sin_adeudos:'Sin adeudos',con_adeudos:'Con adeudos',no_localizada:'No localizada',desconocido:'Por revisar'}[d.tenencia]||d.tenencia);$('tenureValue').classList.remove('placeholder');$('tenureValue').style.color=d.tenencia==='con_adeudos'?'var(--red)':'var(--green)';$('tenureDetail').textContent='Dato incluido en la consulta de multas CDMX.'}}
+async function enviarCaptcha(){if(!captchaId||!$('captchaText').value.trim())return;$('sendCaptcha').disabled=true;status($('captchaStatus'),'Validando con el portal…');try{const {data}=await request(`${base('apiBase')}/v1/consulta-general/multas/${encodeURIComponent(captchaId)}/captcha`,{method:'POST',headers:headers(),body:JSON.stringify({captcha:$('captchaText').value.trim()})});showFineResult(data)}catch(e){if(e.body?.captcha){showCaptcha(e.body);status($('captchaStatus'),'El texto no coincidió. Intenta con la nueva imagen.','error')}else status($('captchaStatus'),e.message,'error')}finally{$('sendCaptcha').disabled=false}}
+async function consultarGeneral(){const placa=$('plate').value.trim().toUpperCase();if(!placa||!$('hologram').value)return;lastPlate=placa;clear();$('search').disabled=true;status($('queryStatus'),'Consultando los servicios…');try{const {data}=await request(`${base('apiBase')}/v1/consulta-general/placa`,{method:'POST',headers:headers(),body:JSON.stringify({placa,holograma:$('hologram').value,estado_registro:$('state').value,tipo_vehiculo:$('vehicleType').value,municipio:$('municipality').value.trim()||undefined})});const s=data.servicios||{},c=s.circulacion,d=s.dias_no_circula,v=s.verificacion,m=s.multas,t=s.tenencia;if(c?.estado==='consultado'){const x=c.datos;$('circulaValue').textContent=x.circula?'Sí circulas':'Hoy no circulas';$('circulaValue').style.color=x.circula?'var(--green)':'var(--red)';$('circulaDetail').textContent=(x.motivos||[]).map(y=>y.descripcion).join(' · ')||`Restricción ${x.horario_restriccion?.inicio||'05:00'}–${x.horario_restriccion?.fin||'22:00'} · ${x.dia}`}else{$('circulaValue').textContent='No disponible';$('circulaDetail').textContent=c?.error?.mensaje||'Sin respuesta'}if(d?.estado==='consultado'){const xs=d.datos.dias_no_circula||[],ul=$('daysList');$('daysValue').textContent=xs.length?`${xs.length} días en los próximos 30`:'No hay días restringidos en los próximos 30 días.';xs.forEach(x=>{const li=document.createElement('li');li.textContent=`${fmtDate(x.fecha)} · ${x.dia}`;ul.append(li)});if(xs.length)ul.classList.remove('hidden')}else $('daysValue').textContent=d?.error?.mensaje||'Sin respuesta';if(v?.estado==='consultado'){const x=v.datos.verification;$('verificationValue').textContent=({scheduled:'Periodo programado',exempt:'Exento',voluntary:'Voluntaria',pending:'Calendario pendiente',not_applicable:'No aplica',unknown:'Sin determinar'})[x.status]||x.status;$('verificationDetail').textContent=x.period?`${fmtDate(x.period.start)} al ${fmtDate(x.period.end)}`:(x.message||`Terminación: ${x.plateEnding??'—'}`)}else{$('verificationValue').textContent='No disponible';$('verificationDetail').textContent=v?.error?.mensaje||'Sin respuesta'}if(m?.estado==='requiere_captcha'){showCaptcha(m.datos);$('finesValue').textContent='Verificación requerida'}else if(m?.estado==='consultado')showFineResult(m.datos);else{$('finesValue').textContent='No disponible';$('finesDetail').textContent=m?.error?.mensaje||'Sin respuesta'}if(t?.estado==='incluida_en_multas'){$('tenureValue').textContent=t.resultado;$('tenureValue').classList.remove('placeholder');$('tenureDetail').textContent='Dato incluido en multas.'}status($('queryStatus'),`Consulta terminada para ${placa}: ${data.estado_general}.`,'good')}catch(e){status($('queryStatus'),e.message,'error')}finally{$('search').disabled=false}}
+$('search').addEventListener('click',consultarGeneral);$('plate').addEventListener('keydown',e=>{if(e.key==='Enter')consultarGeneral()});$('sendCaptcha').addEventListener('click',enviarCaptcha);$('captchaText').addEventListener('keydown',e=>{if(e.key==='Enter')enviarCaptcha()});$('refreshCaptcha').addEventListener('click',consultarGeneral);
+// Intenta cargar el catálogo de estados del servicio de verificación.
+fetch(`${base('apiBase')}/v1/consulta-general/estados`,{headers:headers(false)}).then(r=>r.ok?r.json():null).then(j=>{if(!j?.data)return;const sel=$('state');sel.replaceChildren();j.data.forEach(s=>{const o=document.createElement('option');o.value=s.code;o.textContent=s.name;sel.append(o)});if([...sel.options].some(o=>o.value==='CMX'))sel.value='CMX'}).catch(()=>{});
+</script></body></html>

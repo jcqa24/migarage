@@ -4,6 +4,8 @@ API de la app Migarage. Un solo servicio con dos módulos:
 
 - **circula**: dice si un vehículo circula en CDMX (Hoy No Circula, contingencias Fase I/II, horario 05:00–22:00, zona `America/Mexico_City`).
 - **multas**: consulta infracciones por placa en el portal oficial de la SAF CDMX (con CAPTCHA que teclea el usuario).
+- **consulta general**: agrega circulación, días restringidos, multas y calendario de verificación 2027 en una sola respuesta.
+- **verificación**: sirve el catálogo de estados y el calendario 2027 desde el mismo servidor.
 
 Stack: Node ≥ 22, Express 5, MySQL 8 / MariaDB (`mysql2`). El diseño completo está en [docs/DISENO.md](docs/DISENO.md).
 
@@ -23,6 +25,7 @@ Va detrás de nginx con HTTPS. Usa `proxy_read_timeout 60s`, porque el portal de
 | Rutas | Mecanismo |
 |---|---|
 | `/v1/circula/...`, `/v1/multas/...` | `Authorization: Bearer <JWT del backend de la app>` (HS256 con `JWT_SECRET` o RS256/ES256 con `JWT_PUBLIC_KEY`) |
+| `/v1/consulta-general/...` | El mismo JWT; se reenvía a circulación/multas y se valida aquí antes de consultar calendario. |
 | `/v1/admin/...` | `X-Admin-Key: <una de ADMIN_API_KEYS>` |
 | `/salud` | pública |
 
@@ -87,6 +90,44 @@ Devuelve las fechas en que no circula (hasta 90 días), con sus motivos y la reg
 En Flutter: `Image.memory(base64Decode(r['captcha']['base64']))`. Usa un timeout HTTP de unos 30 s en el paso 2.
 
 Errores: `PLACA_INVALIDA` 400 · `ESTADO_NO_SOPORTADO` 400 · `CONSULTA_NO_ENCONTRADA` / `SIN_CONSULTAS` 404 · `CAPTCHA_INCORRECTO` / `SESION_EXPIRADA` / `PLACA_RECHAZADA` 422 · `DEMASIADAS_PETICIONES` 429 · `PORTAL_NO_DISPONIBLE` / `RESPUESTA_NO_RECONOCIDA` 502 · `SERVICIO_OCUPADO` 503 · `TIEMPO_AGOTADO` 504.
+
+## Consulta general
+
+### `GET /v1/consulta-general/estados`
+
+Reenvía el catálogo de estados de la API del calendario para que el frontend no necesite conectarse directamente a otro origen.
+
+### `POST /v1/consulta-general/placa`
+
+Recibe una placa y consulta en paralelo circulación actual, los próximos 30 días restringidos, multas CDMX y el calendario de verificación. Los errores de cada API se devuelven dentro de su sección para permitir resultados parciales.
+
+```json
+{
+  "placa": "ABC1234",
+  "holograma": "1",
+  "estado_registro": "CMX",
+  "tipo_vehiculo": "private",
+  "municipio": ""
+}
+```
+
+`holograma` es obligatorio (`00`, `0`, `1`, `2` o `exento`). `estado_registro` usa claves de tres letras del calendario (por ejemplo `CMX`, `MEX`); `tipo_vehiculo` acepta `private`, `public_transport` o `cargo`. `municipio` es opcional.
+
+La respuesta tiene `estado_general` (`completo`, `parcial` o `no_disponible`) y `servicios` con `circulacion`, `dias_no_circula`, `multas`, `verificacion` y `tenencia`. Multas puede venir en estado `requiere_captcha`.
+
+### `POST /v1/consulta-general/multas/{consulta_id}/captcha`
+
+Continúa una consulta de multas iniciada por la ruta general:
+
+```json
+{ "captcha": "K7P2Q" }
+```
+
+La consulta general obtiene la verificación del calendario servido en el mismo proceso. `MIGARAGE_INTERNAL_URL` permite cambiar la URL interna de este servicio (por defecto `http://127.0.0.1:$PORT`, puerto 3006). `CONSULTA_GENERAL_TIMEOUT_MS` ajusta el timeout por cada servicio (25 segundos por defecto). Ya no es necesario iniciar `verification-calendar-api-2027` por separado ni configurar `VERIFICATION_API_URL`.
+
+El módulo combinado expone también `GET /api/v1/states` y `GET /api/v1/verification/calendar?state=CMX&plate=ABC1234&vehicleType=private`. El catálogo de periodos 2027 parte vacío; devuelve `pending` hasta que se agreguen periodos verificados en `src/modulos/verificacion/rutas.js`.
+
+No hay una API independiente de tenencias. El agregador informa el dato solo cuando viene incluido en la respuesta de multas; de otro modo devuelve `tenencia.estado: "sin_fuente"`.
 
 ## Administración (`X-Admin-Key`)
 
