@@ -4,13 +4,14 @@ import assert from 'node:assert/strict';
 import jwt from 'jsonwebtoken';
 import { crearMockPortal } from '../multas/mock-portal.js';
 import { crearApp } from '../../src/app.js';
+import { componerContextos } from '../../src/composicion.js';
 import { crearFuenteCdmx } from '../../src/contextos/multas/infraestructura/externos/cdmx/FuenteCdmx.js';
 import { crearFuenteRegistro } from '../../src/contextos/multas/infraestructura/externos/FuenteRegistro.js';
 import { crearRegistroMultasMemoria } from '../../src/contextos/multas/infraestructura/persistencia/RegistroMultasMemoria.js';
 import { crearRepositorioCirculacionMemoria } from '../../src/contextos/circulacion/infraestructura/persistencia/RepositorioCirculacionMemoria.js';
 import { crearModuloCirculacion } from '../../src/contextos/circulacion/infraestructura/modulo.js';
 import { moduloMultasDePrueba } from '../apoyo/modulos.js';
-import { crearAuthBearer, crearAuthAdmin } from '../../src/comun/auth.js';
+import { crearAuthBearer, crearAuthAdmin } from '../../src/compartido/infraestructura/http/auth.js';
 
 const RUTAS = {
   estados: '/v1/consulta-vehicular/estados',
@@ -23,8 +24,10 @@ const token = (sub = 'u1') => jwt.sign({ sub }, SECRETO, { expiresIn: '5m' });
 
 function levantar({ fuentes, registro = crearRegistroMultasMemoria(), consultasPorMinuto = 50 }) {
   const server = crearApp({
-    circulacion: crearModuloCirculacion({ repositorio: crearRepositorioCirculacionMemoria() }),
-    multas: moduloMultasDePrueba({ fuentes, registro, consultasPorMinuto }),
+    contextos: componerContextos({
+      circulacion: crearModuloCirculacion({ repositorio: crearRepositorioCirculacionMemoria() }),
+      multas: moduloMultasDePrueba({ fuentes, registro, consultasPorMinuto }),
+    }),
     authBearer: crearAuthBearer({ secreto: SECRETO }),
     authAdmin: crearAuthAdmin(['admin']),
     peticionesPorMinuto: 1000,

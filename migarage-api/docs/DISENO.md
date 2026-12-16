@@ -1,163 +1,120 @@
-# Diseño: API unificada de Migarage (circula + multas)
+# Diseño: API unificada de Migarage
 
-Estado: **aprobado e implementado (v0.1)** · 2026-12-07
+Estado: **implementado (v0.2, arquitectura hexagonal)** · 2026-12-16
 
-## 1. Contexto y decisiones tomadas
+Unifica en un solo servicio lo que eran cinco proyectos: `circula`, `multas-api`, `verification-calendar-api-2027`, `morelos-state-system-api` y `edomex-traffic-api`. Esos proyectos se borraron del repo y siguen disponibles en el historial de git. Los contratos HTTP están en el [README](../README.md); este documento explica cómo está construido y por qué.
+
+## 1. Decisiones
 
 | Tema | Decisión |
 |---|---|
-| Forma del sistema | **Un solo servicio** Node (un proceso, un puerto) con dos módulos: `circula` y `multas` |
-| Cliente | App Flutter existente. **Ninguna** de las dos APIs está en producción: podemos ajustar rutas y respuestas |
-| Autenticación | JWT emitido por el **backend propio** de la app. La API solo lo valida (no hace login) |
-| Vehículos del usuario | Viven en **otro backend**. La app manda `placa`, `holograma` y `discapacidad` **en el body** de cada consulta; esta API no guarda la relación usuario–placa |
-| Despliegue | **1 instancia en VPS** con pm2 detrás de nginx (HTTPS). Sesiones de multas en memoria, detrás de una interfaz que permite cambiarlas a Redis |
+| Forma del sistema | **Un solo servicio** Node (un proceso, un puerto), organizado por contextos delimitados (DDD) con arquitectura hexagonal |
+| Lenguaje | JavaScript ESM con tipos en JSDoc (`jsconfig.json` con `checkJs`). Sin paso de compilación |
+| Contrato | Todo bajo `/v1`, en español: rutas, campos (`snake_case`) y códigos de error |
+| Cliente | App Flutter y la página `public/index.html`. Nada estaba en producción, así que el contrato se pudo cambiar |
+| Autenticación | JWT emitido por el **backend propio** de la app; la API solo lo valida. Administración con `X-Admin-Key` |
+| Vehículos del usuario | Viven en otro backend. La app manda `placa`, `holograma` y `discapacidad` en cada consulta |
+| Estados | CDMX en todos los servicios; Morelos en multas (registro importado). Estado de México no soportado: no hay fuente autorizada ([fuentes-de-multas.md](fuentes-de-multas.md)) |
+| Placa | Una sola regla: 5 a 8 caracteres alfanuméricos con al menos un dígito |
+| Despliegue | 1 instancia (Docker o pm2) detrás de nginx con HTTPS |
 
-Supuestos que tomé por defecto (cámbialos si no aplican):
+## 2. Contextos
 
-- Repo nuevo `migarage-api`. Los proyectos `circula/` y `multas/` quedan como referencia hasta terminar la migración.
-- Se guardan los resultados de multas en MySQL (historial y caché que sobrevive reinicios).
-- El usuario teclea el CAPTCHA en la app (flujo actual de multas).
-- Por ahora solo CDMX en multas. La interfaz de "fuentes" queda lista para Edomex, Morelos, etc.
-- Notificaciones push: **fase 2**, fuera de este alcance.
-- La página de prueba `public/index.html` se sirve solo si `NODE_ENV !== 'production'`. `muestras/` no se versiona.
-
-## 2. Arquitectura
-
-```
- Flutter app ──HTTPS──► nginx (TLS, proxy_read_timeout 60s)
-   │  Authorization: Bearer <JWT del backend propio>
-   ▼
- migarage-api  (Node 22 + Express 5, pm2, :3006)
- ├─ middlewares comunes: request-id, JSON, auth Bearer, límite por usuario, errores
- ├─ módulo circula ── MySQL (reglas, contingencias, suspensiones)
- │      └─ monitor de contingencias (setInterval, fuente oficial)
- └─ módulo multas ─── portal SAF CDMX (scraping + CAPTCHA)
-        ├─ SesionesStore (memoria; interfaz para Redis)
-        └─ MySQL (consultas y multas guardadas)
-
- Backend propio de la app ── firma los JWT (comparte JWT_SECRET o publica la llave pública)
- Panel/ops interno ── X-Admin-Key ──► /v1/admin/...
-```
-
-Base técnica: el proyecto `circula` (ya es Express 5 + MySQL + JWT). `multas` se porta de `node:http` a un `express.Router`; su lógica de fuente (`fuentes/cdmx.js`, `lib/html.js`, `lib/cookies.js`) se mueve sin cambios.
-
-## 3. Estructura del repo
-
-```
-migarage-api/
-├─ package.json            # node >=22; express, mysql2, jsonwebtoken
-├─ .env.example            # variables unificadas (sección 7)
-├─ BD/Juan/                # migraciones *_up.sql / *_down.sql de ambos módulos
-├─ public/                 # página de prueba de multas (solo dev)
-├─ src/
-│  ├─ server.js            # arranque, monitor, apagado ordenado
-│  ├─ app.js               # crearApp({ repos, fuentes, auth... }): monta módulos y errores
-│  ├─ comun/
-│  │  ├─ auth.js           # crearAuthBearer, crearAuthAdmin (de circula)
-│  │  ├─ errores.js        # ErrorApi + manejador único { error: { codigo, mensaje } }
-│  │  ├─ placa.js          # normalizarPlaca, validación compartida
-│  │  ├─ limite.js         # límite de peticiones por usuario (sub del JWT)
-│  │  └─ ttl-store.js      # TtlStore (de multas)
-│  ├─ db/
-│  │  ├─ pool.js           # un solo pool mysql2 para todo el servicio
-│  │  └─ migrar.js
-│  └─ modulos/
-│     ├─ circula/  rutas.js · admin.js · reglas.js · tiempo.js · repo-mysql.js · repo-memoria.js · contingencias/
-│     └─ multas/   rutas.js · servicio.js · repo-mysql.js · repo-memoria.js · fuentes/cdmx.js · lib/
-└─ test/ circula/ · multas/ (incluye mock-portal)
-```
-
-Cada módulo exporta `crearRutas(deps) → express.Router`, así los tests lo montan con repos en memoria, como ya se hace en circula.
-
-## 4. Endpoints
-
-| Método y ruta | Auth | Notas |
+| Contexto | Ruta | Responsabilidad |
 |---|---|---|
-| `GET /salud` | pública | Revisa MySQL; lista las fuentes de multas activas |
-| `POST /v1/circula/consultas` | Bearer | Body `{ placa, holograma, discapacidad?, fecha?, hora? }`. Sustituye al `GET /v1/circula/:placa` |
-| `POST /v1/circula/dias-no-circula` | Bearer | Body `{ placa, holograma, discapacidad?, desde?, dias? }` |
-| `POST /v1/multas/consultas` | Bearer | `{ placa, estado }` → `202 requiere_captcha` o `200 completada` (caché) |
-| `POST /v1/multas/consultas/:id/captcha` | Bearer | `{ captcha }` → `200` / `422` con CAPTCHA nuevo (hasta 3 reintentos) |
-| `GET /v1/multas/:placa?estado=cdmx` | Bearer | **Nuevo.** Último resultado guardado, sin CAPTCHA (`404` si no hay). Para pintar la pantalla al abrir sin pedir CAPTCHA |
-| `/v1/admin/...` (vehículos, contingencias, suspensiones, reglas) | X-Admin-Key | Sin cambios respecto a circula |
+| `circulacion` | `/v1/circulacion` (+ `/admin`) | Hoy No Circula: reglas, contingencias, suspensiones y monitor de la fuente de contingencias |
+| `multas` | `/v1/multas` (+ `/admin`) | Multas por estado. Fuentes `interactiva` (portal SAF CDMX con CAPTCHA) y `registro` (Morelos, importado de CSV) |
+| `verificacion` | `/v1/verificacion` | Calendario de verificación 2027 (catálogo vacío hasta tener periodos oficiales) |
+| `consulta-vehicular` | `/v1/consulta-vehicular` | Orquesta los otros tres en una sola consulta por placa |
 
-Las consultas de circula pasaron de GET con query a POST con body porque la app manda los datos del vehículo en el body (un GET con body no lo soportan bien ni `package:http` ni los proxies).
+El núcleo compartido (`src/compartido/dominio`) tiene los conceptos que usan varios contextos: `Placa`, `Holograma`, `EntidadFederativa` (claves ISO 3166-2:MX, alias y nombres sin acentos), `TipoVehiculo` y `ErrorDominio`.
 
-Cambios respecto a multas hoy: se quita `X-API-Key` (la reemplaza el Bearer) y la página de prueba deja de servirse en `/` en producción.
-
-Regla de seguridad nueva: una `consulta_id` solo la puede continuar el mismo `sub` del JWT que la creó (si no coincide, `404 CONSULTA_NO_ENCONTRADA`).
-
-### Flujo de multas en la app
+## 3. Capas y reglas de dependencia
 
 ```
-App ── POST /v1/multas/consultas {placa} ──► API ── abre sesión + baja CAPTCHA ──► portal
+src/
+  composicion.js     raíz de composición: elige adaptadores y conecta los contextos
+  app.js             monta HTTP (middlewares, rutas, errores) sobre los contextos armados
+  server.js          arranque: MySQL o memoria (DEMO_MODE), monitor de contingencias, apagado ordenado
+  migrar.js          migraciones de BD/Juan
+  compartido/
+    dominio/         objetos de valor comunes
+    infraestructura/ http/ (auth, errores, estado-http) · limite · ttl-store · mysql/pool
+  contextos/<contexto>/
+    dominio/         reglas de negocio puras: sin paquetes, sin node:, sin E/S
+    aplicacion/      casos de uso + puertos (contratos en JSDoc)
+    infraestructura/ adaptadores: http/, persistencia/ (MySQL y memoria), externos/, modulo.js
+```
+
+- Las dependencias apuntan hacia dentro: infraestructura → aplicación → dominio.
+- `dominio/` y `aplicacion/` no importan otros contextos ni paquetes. Los contextos se conectan en infraestructura o en `composicion.js`.
+- Fuera de `compartido/` y `contextos/` solo hay puntos de arranque.
+- `test/arquitectura.test.js` comprueba estas reglas en cada `npm test`.
+
+**Errores.** El dominio lanza `ErrorDominio(codigo, mensaje, detalle)` sin conocer HTTP. `compartido/infraestructura/http/estado-http.js` es la única tabla que traduce códigos a estados (`*_NO_ENCONTRADO` → 404, el resto 400 salvo excepciones). Los 500 no exponen su mensaje; los 502/504 sí, porque explican qué falló afuera.
+
+**Ensamblado.** Cada contexto tiene `infraestructura/modulo.js`, que construye sus casos de uso con los adaptadores recibidos y devuelve `{ casos, rutas…, salud }`. `composicion.js` arma los cuatro; las pruebas usan `componerContextos` con adaptadores en memoria y fuentes simuladas.
+
+**Consulta vehicular.** Define sus propios puertos (`ConsultorCirculacion`, `ConsultorMultas`, `ConsultorVerificacion`) y la infraestructura los implementa llamando en proceso a los casos de uso de los otros contextos. Antes se llamaba a sí misma por HTTP. Cada sección usa el mismo JSON que la ruta propia del servicio, y un servicio que falla queda `no_disponible` sin tumbar la consulta.
+
+## 4. Multas
+
+### Flujo con CAPTCHA (CDMX)
+
+```
+App ── POST /v1/multas/consultas {placa, estado:"CMX"} ──► API ── abre sesión + baja CAPTCHA ──► portal
 App ◄── 202 {consulta_id, captcha.data_uri, expira_en_segundos: 240}
-(usuario teclea el CAPTCHA)
+(la persona teclea el CAPTCHA)
 App ── POST /v1/multas/consultas/{id}/captcha {captcha} ──► API ── consulta ──► portal
-App ◄── 200 {total_multas, monto_total, multas[]}   → se guarda en MySQL
-     o  422 CAPTCHA_INCORRECTO + captcha nuevo (mismo id)
+App ◄── 200 {cobertura, total_multas, monto_total, multas[]}   → se guarda en MySQL
+     o  422 CAPTCHA_INCORRECTO + CAPTCHA nuevo (mismo id, hasta 3 reintentos)
 ```
 
-En Flutter: `Image.memory(base64Decode(captcha.base64))`, con un timeout HTTP de unos 30 s en el segundo paso (el portal puede tardar hasta 20 s).
+- Una `consulta_id` solo la continúa el mismo `sub` del JWT que la creó (`ConsultaPendiente`); para cualquier otro es `404`.
+- Las sesiones del portal (cookies + CSRF) viven en memoria (`TtlStore`, 4 min). Si el proceso se reinicia a mitad de una consulta, la persona vuelve a empezar.
+- Los resultados se guardan en `multas_consultas` (JSON completo) y `multas_detalle`; la caché de 30 min sale de ahí y sobrevive reinicios.
+
+### Registro importado (Morelos)
+
+Un admin sube el CSV oficial a `POST /v1/multas/admin/importaciones?estado=MOR`. Las filas se insertan o actualizan por `external_id`/`folio` en `multas_registro`, y cada importación queda en `multas_importaciones`. La consulta es inmediata y sin CAPTCHA.
+
+### Cobertura
+
+Todas las fuentes responden con la misma forma más `cobertura` (`completa`, `parcial`, `no_disponible`). Solo con `completa` un resultado vacío significa "sin multas". En Morelos la cobertura sale del estado de la fuente:
+
+- importación sin rechazos → `disponible` → cobertura completa;
+- con rechazos → `parcial`;
+- sin filas guardadas → la fuente conserva su estado anterior.
 
 ## 5. Autenticación y límites
 
-- **Bearer JWT** en todo `/v1/circula` y `/v1/multas`. Se valida con `JWT_SECRET` (HS256) o `JWT_PUBLIC_KEY` (RS256/ES256), más `JWT_ISSUER` y `JWT_AUDIENCE`. Ya está implementado en `circula/src/auth.js`.
-- **En producción el arranque falla si no hay clave JWT.** Hoy circula queda abierta si falta: se permite solo en dev.
-- **X-Admin-Key** para `/v1/admin`, comparación en tiempo constante (ya existe).
+- **Bearer JWT** en todo `/v1` salvo `/admin`: HS256 (`JWT_SECRET`) o RS256/ES256 (`JWT_PUBLIC_KEY`), más `JWT_ISSUER` y `JWT_AUDIENCE`. En producción el arranque falla si no hay clave.
+- **X-Admin-Key** en `/v1/circulacion/admin` y `/v1/multas/admin`, comparada en tiempo constante.
 - **Límites por `sub`** (en memoria):
-  - general: 60 req/min por usuario
-  - multas: 5 consultas nuevas/min por usuario y **máx. 3 consultas simultáneas al portal en todo el servicio**, para no saturar el sitio oficial.
+  - 60 peticiones/min en general;
+  - 5 consultas nuevas de multas/min, compartidas entre `/v1/multas/consultas` y `/v1/consulta-vehicular/placa`;
+  - como máximo 3 consultas simultáneas al portal SAF en todo el servicio.
 - nginx agrega un límite por IP como segunda barrera.
 
-## 6. Datos (un solo MySQL, BD `migarage`)
+## 6. Datos (un solo MySQL)
 
-Tablas existentes de circula, sin cambios: `vehiculos`, `contingencias`, `suspensiones`, `reglas_*`.
+| Migración | Tablas |
+|---|---|
+| `2026_11_30_crear_tablas_circula` / `_reglas` | `vehiculos`, `contingencias`, `suspensiones`, `reglas_*` |
+| `2026_12_07_crear_tablas_multas` | `multas_consultas`, `multas_detalle` |
+| `2026_12_16_crear_tablas_multas_registro` | `multas_fuentes_registro`, `multas_registro`, `multas_importaciones`; cambia `estado` `'cdmx'` → `'CMX'` |
 
-Tablas nuevas de multas (migración `2026_12_xx_crear_tablas_multas_up.sql`):
+## 7. Pendiente antes de producción
 
-Ver `BD/Juan/2026_12_07_crear_tablas_multas_up.sql`:
+1. **Probar los adaptadores MySQL contra una base real:** `DB_USER=root DB_TEST_NAME=migarage_test npm test`. Las migraciones de 2026-12-16 y `RegistroMultasMysql` no se han ejecutado contra MySQL.
+2. **Calibrar el parser de la SAF con una respuesta real con multas** (`DEBUG_HTML_DIR`). Hoy hay muestras reales sin multas en `test/multas/muestras/`.
+3. **Validar las reglas de contingencia** contra el programa vigente de la CAMe.
+4. **Cargar el calendario de verificación 2027** cuando se publique oficialmente.
+5. **Actualizar la app Flutter** al contrato `/v1` en español.
 
-- `multas_consultas`: una fila por consulta (estado, placa, usuario, totales, `resultado` JSON completo, `consultado_en` UTC).
-- `multas_detalle`: una fila por multa (folio, fecha, motivo, monto, estatus) para poder detectar multas nuevas.
-
-El resultado completo se guarda en JSON porque el formato del portal aún se está calibrando.
-
-- La caché de 30 min se lee de `multas_consultas` (la última por placa), así sobrevive reinicios.
-- Las **sesiones del portal** (cookies + CSRF) quedan en memoria (`TtlStore`, 4 min): son efímeras y no vale la pena guardarlas. Si el proceso se reinicia en medio de una consulta, el usuario recibe `CONSULTA_NO_ENCONTRADA` y vuelve a empezar.
-- Con historial por placa, en la fase 2 se pueden detectar "multas nuevas" para notificar.
-
-## 7. Configuración (`.env` unificado)
-
-```
-NODE_ENV=production
-PORT=3006
-DB_HOST= DB_PORT=3306 DB_USER= DB_PASSWORD= DB_NAME=migarage
-JWT_SECRET=            # o JWT_PUBLIC_KEY, más JWT_ISSUER / JWT_AUDIENCE
-ADMIN_API_KEYS=
-REGLAS_TTL_SEG=60
-CONTINGENCIA_URL=  CONTINGENCIA_INTERVALO_MIN=15
-MULTAS_CACHE_MIN=30  MULTAS_SESION_SEG=240  MULTAS_MAX_CONCURRENTES=3
-DEBUG_HTML_DIR=        # solo para calibrar el parser del portal
-```
-
-## 8. Decisiones cerradas
-
-1. **Holograma:** la app siempre manda `holograma` y `discapacidad` en el body. La tabla `vehiculos` queda solo como corrección manual de un admin; si la placa está ahí, esos datos ganan (`fuente_holograma: "registro"`).
-2. **JWT:** lo firma el backend de la app. La API acepta HS256 (`JWT_SECRET`) o RS256/ES256 (`JWT_PUBLIC_KEY`). Se recomienda RS256.
-3. **Repo:** nuevo, `migarage-api`.
-
-## 9. Plan de migración
-
-1. Crear `migarage-api` con circula como base y reacomodarlo en `src/modulos/circula` + `src/comun`. Los tests de circula deben seguir pasando.
-2. Portar multas a `express.Router`, cambiar `X-API-Key` por Bearer, agregar el dueño de la `consulta_id` y adaptar `e2e.test.js` (con el mock-portal).
-3. Migración SQL de multas + `repo-mysql` + endpoint `GET /v1/multas/:placa`.
-4. Límites por usuario y de concurrencia hacia el portal.
-5. Despliegue: pm2 + nginx (HTTPS, `proxy_read_timeout 60s`, `trust proxy` = loopback).
-6. **Antes de producción (pendiente heredado):** calibrar el parser de multas con HTML real (con y sin multas) usando `DEBUG_HTML_DIR`, y validar las reglas de contingencia contra el programa vigente de la CAMe.
-
-## 10. Riesgos
+## 8. Riesgos
 
 - **El portal SAF cambia su HTML.** Se nota como un aumento de `RESPUESTA_NO_RECONOCIDA`: hay que monitorearlo y alertar.
-- **Términos de uso del portal y volumen de consultas:** el límite de concurrencia y la caché reducen la carga. Conviene revisarlo legalmente antes de escalar.
-- **Una sola instancia:** si se reinicia, se pierden las consultas de multas en curso (impacto bajo). Para escalar, mover `SesionesStore` y los límites a Redis.
+- **Términos de uso del portal y volumen de consultas.** El límite de concurrencia y la caché reducen la carga; conviene revisarlo legalmente antes de escalar.
+- **Importación de Morelos.** Un archivo parcial importado sin errores haría que la API afirme "sin multas". Importa solo el padrón completo.
+- **Una sola instancia.** Las consultas de multas en curso y los límites viven en memoria. Para escalar, mueve `AlmacenPendientes` y los límites a Redis: ya son puertos o módulos aislados.

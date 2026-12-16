@@ -1,5 +1,5 @@
 // Adaptador MySQL / MariaDB del puerto RepositorioCirculacion.
-// Recibe el pool compartido del servicio (src/db/pool.js).
+// Recibe el pool compartido del servicio (src/compartido/infraestructura/mysql/pool.js).
 
 /** @returns {import('../../aplicacion/puertos.js').RepositorioCirculacion & { pool: any }} */
 export function crearRepositorioCirculacionMysql({ pool }) {

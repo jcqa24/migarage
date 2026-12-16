@@ -261,19 +261,20 @@ Las reglas viven en las tablas `reglas_*` y se cachean 60 s (`REGLAS_TTL_SEG`). 
 
 ```
 src/
-  server.js  app.js
+  composicion.js   raíz de composición: elige adaptadores (MySQL o memoria) y conecta los contextos
+  app.js           monta HTTP sobre los contextos armados
+  server.js        arranque (server-demo.js: sin MySQL) · migrar.js: migraciones
   compartido/
     dominio/            Placa, Holograma, EntidadFederativa, TipoVehiculo, ErrorDominio
-    infraestructura/    traducción de errores de dominio a HTTP
+    infraestructura/    http/ (auth, errores, estado-http), límites, ttl-store, mysql/pool
   contextos/            arquitectura hexagonal: dominio/ · aplicacion/ · infraestructura/ (ver contextos/README.md)
     verificacion/       calendario de verificación
     circulacion/        Hoy No Circula, contingencias, suspensiones y reglas (con monitor de contingencias)
     multas/             portal SAF CDMX (CAPTCHA) y registro importado de Morelos
     consulta-vehicular/ orquesta los demás contextos en una sola consulta
-  comun/     auth, errores, límites, ttl-store                 (en migración)
-  db/        pool compartido y ejecutor de migraciones
 BD/Juan/     migraciones AAAA_MM_DD_<nombre>_up.sql / _down.sql
-test/        arquitectura, compartido/, verificacion/, circulacion/, multas/ (con portal simulado), consulta-vehicular/
+test/        arquitectura, compartido/, verificacion/, circulacion/, multas/ (portal simulado y muestras reales), consulta-vehicular/
+docs/        DISENO.md (arquitectura y decisiones) · fuentes-de-multas.md
 public/      página web servida por la API cuando SERVIR_FRONTEND=true
 ```
 
@@ -295,6 +296,7 @@ DB_USER=root DB_TEST_NAME=migarage_test npm test    # además, integración con 
 
 ## Pendiente antes de ampliar cobertura
 
-1. **Calibrar el parser de multas con HTML real** (con y sin multas). Arranca con `DEBUG_HTML_DIR=./muestras` y ajusta `MAPA` / `interpretar()` en `src/contextos/multas/infraestructura/externos/cdmx/FuenteCdmx.js`.
+1. **Probar MySQL de verdad:** `DB_USER=root DB_TEST_NAME=migarage_test npm test`. Las migraciones de 2026-12-16 y el registro de Morelos en MySQL no se han ejecutado contra una base real.
+1. **Calibrar el parser de multas con una respuesta real con multas** (las muestras reales sin multas ya están en `test/multas/muestras/`). Arranca con `DEBUG_HTML_DIR=./muestras` y ajusta `MAPA` / `interpretar()` en `src/contextos/multas/infraestructura/externos/cdmx/FuenteCdmx.js`.
 2. **Validar las reglas de contingencia** contra el programa vigente de la CAMe.
 3. **Monitoreo:** alerta si sube la tasa de `RESPUESTA_NO_RECONOCIDA` (indica que el portal cambió).

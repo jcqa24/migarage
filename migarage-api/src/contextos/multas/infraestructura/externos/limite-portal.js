@@ -1,6 +1,6 @@
 // Decorador de FuenteInteractiva: limita las peticiones simultáneas al portal oficial en todo el
 // servicio, para no saturarlo. Las demás esperan en fila (SERVICIO_OCUPADO si tardan demasiado).
-import { crearSemaforo } from '../../../../comun/limite.js';
+import { crearSemaforo } from '../../../../compartido/infraestructura/limite.js';
 
 /**
  * @param {import('../../aplicacion/puertos.js').FuenteInteractiva} fuente

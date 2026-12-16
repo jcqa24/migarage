@@ -4,7 +4,8 @@
 //   dominio/          solo importa dominio/ de su contexto o de compartido/. Nada de paquetes ni node:.
 //   aplicacion/       importa dominio/ y aplicacion/ de su contexto o de compartido/. Nada de paquetes.
 //   infraestructura/  puede importar lo que necesite.
-//   Ningún dominio/ ni aplicacion/ importa otro contexto: eso se conecta en infraestructura o arranque.
+//   Ningún dominio/ ni aplicacion/ importa otro contexto: eso se conecta en infraestructura o en composicion.js.
+//   Fuera de compartido/ y contextos/ solo hay puntos de arranque (ARRANQUE).
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readdir, readFile } from 'node:fs/promises';
@@ -18,7 +19,7 @@ export function ubicar(rel) {
   const p = rel.split('/');
   if (p[0] === 'compartido') return { contexto: 'compartido', capa: p[1] };
   if (p[0] === 'contextos') return { contexto: p[1], capa: p[2] };
-  return { contexto: null, capa: null }; // código anterior (comun/, modulos/) o arranque
+  return { contexto: null, capa: null }; // arranque: app.js, composicion.js, server.js...
 }
 
 /**
@@ -64,7 +65,8 @@ test('las reglas detectan violaciones (prueba de la propia regla)', () => {
   assert.match(violacion(app, '../../../comun/errores.js'), /fuera de las capas/);
   assert.match(violacion(app, 'mysql2/promise'), /paquete/);
   assert.equal(violacion('contextos/circulacion/infraestructura/http/rutas.js', 'express'), null);
-  assert.equal(violacion('modulos/circula/rutas.js', 'express'), null);
+  assert.equal(violacion('app.js', 'express'), null);
+  assert.match(violacion(dom, '../../../compartido/infraestructura/limite.js'), /no puede importar infraestructura/);
   assert.deepEqual(
     especificadores(`import a from './a.js';\nimport { b,\n c } from "../b.js";\nexport * from './c.js';\nimport './d.js';\nconst e = await import('./e.js');`),
     ['./a.js', '../b.js', './c.js', './d.js', './e.js'],
@@ -83,4 +85,13 @@ test('dominio/ y aplicacion/ respetan las reglas de dependencia', async () => {
     }
   }
   assert.deepEqual(errores, []);
+});
+
+const ARRANQUE = ['app.js', 'composicion.js', 'migrar.js', 'server-demo.js', 'server.js'];
+
+test('todo el código vive en compartido/ o contextos/, salvo el arranque', async () => {
+  const sueltos = (await archivosJs(SRC))
+    .map((a) => path.relative(SRC, a).split(path.sep).join('/'))
+    .filter((rel) => ubicar(rel).contexto === null && !ARRANQUE.includes(rel));
+  assert.deepEqual(sueltos, []);
 });

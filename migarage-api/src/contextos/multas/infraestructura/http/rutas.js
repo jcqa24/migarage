@@ -6,8 +6,8 @@
 //   2) POST /consultas/:id/captcha  -> 200 con el resultado, o 422 con un CAPTCHA nuevo
 import express from 'express';
 import { parse } from 'csv-parse/sync';
-import { ErrorApi } from '../../../../comun/errores.js';
-import { crearLimitador, quien } from '../../../../comun/limite.js';
+import { ErrorApi } from '../../../../compartido/infraestructura/http/errores.js';
+import { crearLimitador, quien } from '../../../../compartido/infraestructura/limite.js';
 
 /** @typedef {ReturnType<typeof import('../../aplicacion/casos-de-uso.js').crearCasosMultas>} CasosMultas */
 

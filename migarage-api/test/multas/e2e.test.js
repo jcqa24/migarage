@@ -3,12 +3,13 @@ import assert from 'node:assert/strict';
 import jwt from 'jsonwebtoken';
 import { crearMockPortal } from './mock-portal.js';
 import { crearApp } from '../../src/app.js';
+import { componerContextos } from '../../src/composicion.js';
 import { crearFuenteCdmx } from '../../src/contextos/multas/infraestructura/externos/cdmx/FuenteCdmx.js';
 import { crearRepositorioCirculacionMemoria } from '../../src/contextos/circulacion/infraestructura/persistencia/RepositorioCirculacionMemoria.js';
 import { crearModuloCirculacion } from '../../src/contextos/circulacion/infraestructura/modulo.js';
 import { crearRepositorioConsultasMemoria } from '../../src/contextos/multas/infraestructura/persistencia/RepositorioConsultasMemoria.js';
 import { moduloMultasDePrueba } from '../apoyo/modulos.js';
-import { crearAuthBearer, crearAuthAdmin } from '../../src/comun/auth.js';
+import { crearAuthBearer, crearAuthAdmin } from '../../src/compartido/infraestructura/http/auth.js';
 
 const SECRETO = 'secreto-de-prueba';
 const tokenDe = (sub) => jwt.sign({ sub }, SECRETO, { expiresIn: '5m' });
@@ -26,8 +27,10 @@ before(async () => {
   const pp = portal.address().port;
   repoMultas = crearRepositorioConsultasMemoria();
   api = crearApp({
-    circulacion: crearModuloCirculacion({ repositorio: crearRepositorioCirculacionMemoria() }),
-    multas: moduloMultasDePrueba({ repositorioConsultas: repoMultas, fuentes: { CMX: crearFuenteCdmx({ baseUrl: `http://127.0.0.1:${pp}` }) }, consultasPorMinuto: 6 }),
+    contextos: componerContextos({
+      circulacion: crearModuloCirculacion({ repositorio: crearRepositorioCirculacionMemoria() }),
+      multas: moduloMultasDePrueba({ repositorioConsultas: repoMultas, fuentes: { CMX: crearFuenteCdmx({ baseUrl: `http://127.0.0.1:${pp}` }) }, consultasPorMinuto: 6 }),
+    }),
     authBearer: crearAuthBearer({ secreto: SECRETO }),
     authAdmin: crearAuthAdmin(['admin']),
     paginaPrueba: true,

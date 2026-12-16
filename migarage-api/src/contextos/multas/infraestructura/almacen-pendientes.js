@@ -1,6 +1,6 @@
 // Adaptador en memoria del puerto AlmacenPendientes (consultas esperando CAPTCHA).
 // Con una sola instancia basta; para varias, implementar el mismo contrato sobre Redis.
-import { TtlStore } from '../../../comun/ttl-store.js';
+import { TtlStore } from '../../../compartido/infraestructura/ttl-store.js';
 
 /**
  * @param {number} ttlMs vida de una consulta pendiente

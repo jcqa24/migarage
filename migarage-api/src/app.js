@@ -3,18 +3,13 @@ import express from 'express';
 import { randomUUID } from 'node:crypto';
 import { fileURLToPath } from 'node:url';
 import { readFile } from 'node:fs/promises';
-import { crearAuthBearer, crearAuthAdmin } from './comun/auth.js';
-import { crearLimitador } from './comun/limite.js';
-import { manejadorErrores, rutaNoEncontrada } from './comun/errores.js';
-import { crearModuloVerificacion } from './contextos/verificacion/infraestructura/modulo.js';
-import { crearModuloConsultaVehicular } from './contextos/consulta-vehicular/infraestructura/modulo.js';
+import { crearAuthBearer, crearAuthAdmin } from './compartido/infraestructura/http/auth.js';
+import { crearLimitador } from './compartido/infraestructura/limite.js';
+import { manejadorErrores, rutaNoEncontrada } from './compartido/infraestructura/http/errores.js';
 
 /**
  * @param {object} deps
- * @param {ReturnType<typeof import('./contextos/circulacion/infraestructura/modulo.js').crearModuloCirculacion>} deps.circulacion
- *                                    módulo ya ensamblado (server.js también usa sus casos para el monitor)
- * @param {ReturnType<typeof import('./contextos/multas/infraestructura/modulo.js').crearModuloMultas>} deps.multas  módulo ya ensamblado
- * @param {object} [deps.verificacion] dependencias de crearModuloVerificacion ({ repositorio, anio })
+ * @param {import('./composicion.js').Contextos} deps.contextos  contextos ya armados (ver composicion.js)
  * @param {Function} [deps.saludBd]   async () => void; lanza si la BD no responde
  * @param {Function} [deps.authBearer] middleware de autenticación de la app
  * @param {Function} [deps.authAdmin]  middleware de autenticación de administración
@@ -22,19 +17,15 @@ import { crearModuloConsultaVehicular } from './contextos/consulta-vehicular/inf
  * @param {boolean} [deps.paginaPrueba] sirve /public (página de prueba de multas)
  */
 export function crearApp({
-  circulacion,
-  multas,
-  verificacion: depsVerificacion = {},
+  contextos,
   saludBd = async () => {},
   authBearer = crearAuthBearer(),
   authAdmin = crearAuthAdmin(),
   peticionesPorMinuto = Number(process.env.PETICIONES_POR_MIN ?? 60),
   paginaPrueba = process.env.SERVIR_FRONTEND === 'true' || process.env.NODE_ENV !== 'production',
 }) {
-  if (!circulacion?.rutasPublicas) throw new Error('crearApp requiere el módulo de circulación (crearModuloCirculacion).');
-  if (!multas?.rutasPublicas) throw new Error('crearApp requiere el módulo de multas (crearModuloMultas).');
-  const verificacion = crearModuloVerificacion(depsVerificacion);
-  const consultaVehicular = crearModuloConsultaVehicular({ circulacion, multas, verificacion });
+  if (!contextos?.consultaVehicular) throw new Error('crearApp requiere los contextos armados (componerContextos en composicion.js).');
+  const { circulacion, multas, verificacion, consultaVehicular } = contextos;
 
   const app = express();
   app.disable('x-powered-by');

@@ -2,10 +2,11 @@ import { test, before, after } from 'node:test';
 import assert from 'node:assert/strict';
 import jwt from 'jsonwebtoken';
 import { crearApp } from '../../src/app.js';
+import { componerContextos } from '../../src/composicion.js';
 import { crearRepositorioCirculacionMemoria } from '../../src/contextos/circulacion/infraestructura/persistencia/RepositorioCirculacionMemoria.js';
 import { crearModuloCirculacion } from '../../src/contextos/circulacion/infraestructura/modulo.js';
 import { moduloMultasDePrueba } from '../apoyo/modulos.js';
-import { crearAuthBearer, crearAuthAdmin } from '../../src/comun/auth.js';
+import { crearAuthBearer, crearAuthAdmin } from '../../src/compartido/infraestructura/http/auth.js';
 
 const SECRETO = 'secreto-de-prueba';
 const token = jwt.sign({ sub: 'u1' }, SECRETO, { expiresIn: '5m' });
@@ -15,12 +16,14 @@ before(() => {
   repo = crearRepositorioCirculacionMemoria({ vehiculos: [{ placa: 'MAB1235', holograma: '1' }] });
   horaActual = { fecha: '2026-11-30', hora: '09:00' }; // lunes
   const app = crearApp({
-    circulacion: crearModuloCirculacion({
-      repositorio: repo,
-      reloj: () => horaActual,
-      fuenteContingencia: { url: 'x', leer: async () => lectura },
+    contextos: componerContextos({
+      circulacion: crearModuloCirculacion({
+        repositorio: repo,
+        reloj: () => horaActual,
+        fuenteContingencia: { url: 'x', leer: async () => lectura },
+      }),
+      multas: moduloMultasDePrueba(),
     }),
-    multas: moduloMultasDePrueba(),
     authBearer: crearAuthBearer({ secreto: SECRETO }),
     authAdmin: crearAuthAdmin(['admin']),
   });

@@ -2,12 +2,12 @@
 //   DB_USER=root DB_TEST_NAME=circula_test npm test
 import { test, before, after } from 'node:test';
 import assert from 'node:assert/strict';
-import { crearPool } from '../../src/db/pool.js';
+import { crearPool } from '../../src/compartido/infraestructura/mysql/pool.js';
 import { crearRepositorioCirculacionMysql } from '../../src/contextos/circulacion/infraestructura/persistencia/RepositorioCirculacionMysql.js';
 import { crearRepositorioConsultasMysql } from '../../src/contextos/multas/infraestructura/persistencia/RepositorioConsultasMysql.js';
 import { crearRegistroMultasMysql } from '../../src/contextos/multas/infraestructura/persistencia/RegistroMultasMysql.js';
 import { REGLAS_DEFAULT } from '../../src/contextos/circulacion/dominio/reglas.js';
-import { listarMigraciones, aplicar } from '../../src/db/migrar.js';
+import { listarMigraciones, aplicar } from '../../src/migrar.js';
 
 const activo = Boolean(process.env.DB_TEST_NAME);
 let repo, pool;

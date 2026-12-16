@@ -1,38 +1,20 @@
 import { crearApp } from './app.js';
-import { crearPool } from './db/pool.js';
-import { crearModuloCirculacion } from './contextos/circulacion/infraestructura/modulo.js';
-import { crearRepositorioCirculacionMysql } from './contextos/circulacion/infraestructura/persistencia/RepositorioCirculacionMysql.js';
-import { crearRepositorioCirculacionMemoria } from './contextos/circulacion/infraestructura/persistencia/RepositorioCirculacionMemoria.js';
-import { crearFuenteContingencia } from './contextos/circulacion/infraestructura/externos/FuenteContingenciaHttp.js';
+import { crearContextos } from './composicion.js';
+import { crearPool } from './compartido/infraestructura/mysql/pool.js';
 import { iniciarMonitor } from './contextos/circulacion/infraestructura/monitor-contingencias.js';
-import { crearModuloMultas } from './contextos/multas/infraestructura/modulo.js';
-import { crearRepositorioConsultasMysql } from './contextos/multas/infraestructura/persistencia/RepositorioConsultasMysql.js';
-import { crearRepositorioConsultasMemoria } from './contextos/multas/infraestructura/persistencia/RepositorioConsultasMemoria.js';
-import { crearRegistroMultasMysql } from './contextos/multas/infraestructura/persistencia/RegistroMultasMysql.js';
-import { crearRegistroMultasMemoria } from './contextos/multas/infraestructura/persistencia/RegistroMultasMemoria.js';
 
 const demoMode = process.env.DEMO_MODE === 'true';
 const pool = demoMode ? null : crearPool();
 const port = Number(process.env.PORT || 3006);
 
-const circulacion = crearModuloCirculacion({
-  repositorio: demoMode ? crearRepositorioCirculacionMemoria() : crearRepositorioCirculacionMysql({ pool }),
-  fuenteContingencia: crearFuenteContingencia(),
-});
-
-const multas = crearModuloMultas({
-  repositorioConsultas: demoMode ? crearRepositorioConsultasMemoria() : crearRepositorioConsultasMysql({ pool }),
-  registro: demoMode ? crearRegistroMultasMemoria() : crearRegistroMultasMysql({ pool }),
-});
-
+const contextos = crearContextos({ pool });
 const app = crearApp({
-  circulacion,
-  multas,
-  saludBd: () => demoMode ? Promise.resolve() : pool.query('SELECT 1'),
+  contextos,
+  saludBd: () => (pool ? pool.query('SELECT 1') : Promise.resolve()),
 });
 
 const server = app.listen(port, () => console.log(`API de Migarage escuchando en :${port}${demoMode ? ' (DEMO en memoria)' : ''}`));
-const monitor = iniciarMonitor({ casos: circulacion.casos });
+const monitor = iniciarMonitor({ casos: contextos.circulacion.casos });
 
 for (const s of ['SIGINT', 'SIGTERM']) {
   process.on(s, () => {

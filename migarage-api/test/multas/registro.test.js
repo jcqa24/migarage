@@ -4,7 +4,8 @@ import { test, before, after } from 'node:test';
 import assert from 'node:assert/strict';
 import jwt from 'jsonwebtoken';
 import { crearApp } from '../../src/app.js';
-import { crearAuthBearer, crearAuthAdmin } from '../../src/comun/auth.js';
+import { componerContextos } from '../../src/composicion.js';
+import { crearAuthBearer, crearAuthAdmin } from '../../src/compartido/infraestructura/http/auth.js';
 import { crearModuloCirculacion } from '../../src/contextos/circulacion/infraestructura/modulo.js';
 import { crearRepositorioCirculacionMemoria } from '../../src/contextos/circulacion/infraestructura/persistencia/RepositorioCirculacionMemoria.js';
 import { crearRegistroMultasMemoria } from '../../src/contextos/multas/infraestructura/persistencia/RegistroMultasMemoria.js';
@@ -20,10 +21,12 @@ before(() => {
   registro = crearRegistroMultasMemoria();
   const portalFalso = { tipo: 'interactiva', nombre: 'Portal falso', iniciar: async () => ({ sesion: {}, captcha: { mime: 'image/png', base64: 'AAAA' } }), consultar: async () => ({ multas: [] }) };
   server = crearApp({
-    circulacion: crearModuloCirculacion({ repositorio: crearRepositorioCirculacionMemoria() }),
-    multas: moduloMultasDePrueba({
-      registro,
-      fuentes: { CMX: portalFalso, MOR: crearFuenteRegistro({ registro, entidad: 'MOR', nombre: 'Sistema estatal de infracciones de Morelos' }) },
+    contextos: componerContextos({
+      circulacion: crearModuloCirculacion({ repositorio: crearRepositorioCirculacionMemoria() }),
+      multas: moduloMultasDePrueba({
+        registro,
+        fuentes: { CMX: portalFalso, MOR: crearFuenteRegistro({ registro, entidad: 'MOR', nombre: 'Sistema estatal de infracciones de Morelos' }) },
+      }),
     }),
     authBearer: crearAuthBearer({ secreto: SECRETO }),
     authAdmin: crearAuthAdmin(['admin']),

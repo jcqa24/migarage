@@ -1,6 +1,6 @@
 // Adaptador de entrada HTTP de la consulta vehicular.
 import express from 'express';
-import { quien } from '../../../../comun/limite.js';
+import { quien } from '../../../../compartido/infraestructura/limite.js';
 
 /** @typedef {ReturnType<typeof import('../../aplicacion/casos-de-uso.js').crearCasosConsultaVehicular>} CasosConsultaVehicular */
 /** @typedef {import('../../dominio/informe.js').ResultadoServicio} ResultadoServicio */
