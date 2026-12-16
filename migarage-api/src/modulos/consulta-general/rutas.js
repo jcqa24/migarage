@@ -36,9 +36,9 @@ export function crearModuloConsultaGeneral({
   }
   const resumenError = e => ({ estado: 'no_disponible', error: { codigo: e.codigo || 'SERVICIO_NO_DISPONIBLE', mensaje: e.message || 'No se pudo consultar el servicio.' } });
 
-  router.get('/estados', async (_req, res) => {
+  router.get('/estados', async (req, res) => {
     try {
-      const result = await consultar(`${baseVerificacion.replace(/\/$/, '')}/api/v1/states`);
+      const result = await consultar(`${baseVerificacion.replace(/\/$/, '')}/v1/verificacion/estados`, { token: req.get('authorization') || undefined });
       res.json(result.data);
     } catch (e) {
       res.status(502).json({ error: { codigo: e.codigo || 'CALENDARIO_NO_DISPONIBLE', mensaje: e.message } });
@@ -53,15 +53,15 @@ export function crearModuloConsultaGeneral({
     if (!HOLOGRAMAS.has(String(b.holograma ?? ''))) throw new ErrorApi(422, 'HOLOGRAMA_REQUERIDO', 'Envía "holograma": "00" | "0" | "1" | "2" | "exento".');
     const estado = String(b.estado_registro || 'CMX').toUpperCase();
     if (estado !== 'CMX') throw new ErrorApi(400, 'ESTADO_NO_SOPORTADO', 'Por ahora solo está habilitada Ciudad de México (CMX).');
-    const tipoVehiculo = String(b.tipo_vehiculo || 'private');
-    if (!['private', 'public_transport', 'cargo'].includes(tipoVehiculo)) throw new ErrorApi(400, 'TIPO_VEHICULO_INVALIDO', 'tipo_vehiculo debe ser private, public_transport o cargo.');
+    const tipoVehiculo = String(b.tipo_vehiculo || 'particular');
+    if (!['particular', 'transporte_publico', 'carga'].includes(tipoVehiculo)) throw new ErrorApi(400, 'TIPO_VEHICULO_INVALIDO', 'tipo_vehiculo debe ser particular, transporte_publico o carga.');
     const token = req.get('authorization') || undefined;
     const api = baseMigarage.replace(/\/$/, '');
     const ver = baseVerificacion.replace(/\/$/, '');
     const estadoMultas = String(b.estado_multas || estado).toUpperCase();
     if (estadoMultas !== 'CMX') throw new ErrorApi(400, 'ESTADO_NO_SOPORTADO', 'Por ahora solo está habilitada la consulta de multas de Ciudad de México (CMX).');
-    const qs = new URLSearchParams({ state: estado, plate: placa, vehicleType: tipoVehiculo });
-    if (b.municipio) qs.set('municipality', String(b.municipio));
+    const qs = new URLSearchParams({ estado, placa, tipo_vehiculo: tipoVehiculo });
+    if (b.municipio) qs.set('municipio', String(b.municipio));
     const consultaMultas = () => {
       return consultar(`${api}/v1/multas/consultas`, { method: 'POST', token, body: { placa, estado: 'cdmx' } })
         .then(x => ({ estado: x.httpStatus === 202 ? 'requiere_captcha' : 'consultado', datos: x.data }))
@@ -71,7 +71,7 @@ export function crearModuloConsultaGeneral({
       consultar(`${api}/v1/circula/consultas`, { method: 'POST', token, body: { placa, holograma: String(b.holograma), discapacidad: b.discapacidad === true } }).then(x => ({ estado: 'consultado', datos: x.data })).catch(resumenError),
       consultar(`${api}/v1/circula/dias-no-circula`, { method: 'POST', token, body: { placa, holograma: String(b.holograma), discapacidad: b.discapacidad === true, dias: 30 } }).then(x => ({ estado: 'consultado', datos: x.data })).catch(resumenError),
       consultaMultas(),
-      consultar(`${ver}/api/v1/verification/calendar?${qs}`).then(x => ({ estado: 'consultado', datos: x.data })).catch(resumenError),
+      consultar(`${ver}/v1/verificacion/calendario?${qs}`, { token }).then(x => ({ estado: 'consultado', datos: x.data })).catch(resumenError),
     ]);
     const tenencia = multas.estado === 'consultado' && multas.datos?.tenencia
       ? { estado: 'incluida_en_multas', resultado: multas.datos.tenencia }

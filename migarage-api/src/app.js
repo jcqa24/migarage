@@ -9,12 +9,13 @@ import { manejadorErrores, rutaNoEncontrada } from './comun/errores.js';
 import { crearModuloCircula } from './modulos/circula/rutas.js';
 import { crearModuloMultas } from './modulos/multas/rutas.js';
 import { crearModuloConsultaGeneral } from './modulos/consulta-general/rutas.js';
-import { crearModuloVerificacion } from './modulos/verificacion/rutas.js';
+import { crearModuloVerificacion } from './contextos/verificacion/infraestructura/modulo.js';
 
 /**
  * @param {object} deps
  * @param {object} deps.circula       dependencias de crearModuloCircula ({ repo, fuenteContingencia, reloj, ... })
  * @param {object} deps.multas        dependencias de crearModuloMultas ({ repo, fuentes, ... })
+ * @param {object} [deps.verificacion] dependencias de crearModuloVerificacion ({ repositorio, anio })
  * @param {Function} [deps.saludBd]   async () => void; lanza si la BD no responde
  * @param {Function} [deps.authBearer] middleware de autenticación de la app
  * @param {Function} [deps.authAdmin]  middleware de autenticación de administración
@@ -24,6 +25,7 @@ import { crearModuloVerificacion } from './modulos/verificacion/rutas.js';
 export function crearApp({
   circula,
   multas,
+  verificacion: depsVerificacion = {},
   saludBd = async () => {},
   authBearer = crearAuthBearer(),
   authAdmin = crearAuthAdmin(),
@@ -33,7 +35,7 @@ export function crearApp({
   const modCircula = crearModuloCircula(circula);
   const modMultas = crearModuloMultas(multas);
   const consultaGeneral = crearModuloConsultaGeneral();
-  const verificacion = crearModuloVerificacion();
+  const verificacion = crearModuloVerificacion(depsVerificacion);
 
   const app = express();
   app.disable('x-powered-by');
@@ -64,9 +66,8 @@ export function crearApp({
     });
     app.use(express.static(fileURLToPath(new URL('../public', import.meta.url))));
   }
-  app.use('/api/v1', verificacion);
-
   const limiteGeneral = crearLimitador({ max: peticionesPorMinuto, nombre: 'general' });
+  app.use('/v1/verificacion', authBearer, limiteGeneral, verificacion.rutas);
   app.use('/v1/circula', authBearer, limiteGeneral, modCircula.publico);
   app.use('/v1/multas', authBearer, limiteGeneral, modMultas.publico);
   app.use('/v1/consulta-general', authBearer, limiteGeneral, consultaGeneral);

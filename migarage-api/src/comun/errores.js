@@ -1,4 +1,7 @@
 // Errores con el formato único de la API: { error: { codigo, mensaje } }
+import { ErrorDominio } from '../compartido/dominio/ErrorDominio.js';
+import { estadoHttpDe } from '../compartido/infraestructura/http/estado-http.js';
+
 export class ErrorApi extends Error {
   constructor(status, codigo, mensaje, extra = undefined) {
     super(mensaje);
@@ -18,6 +21,12 @@ export function rutaNoEncontrada(_req, res) {
 // eslint-disable-next-line no-unused-vars
 export function manejadorErrores(e, req, res, _next) {
   if (e instanceof ErrorApi) return res.status(e.status).json({ ...e.extra, ...cuerpoError(e.codigo, e.message) });
+  if (e instanceof ErrorDominio) {
+    const status = estadoHttpDe(e.codigo);
+    if (status < 500) return res.status(status).json({ ...e.detalle, ...cuerpoError(e.codigo, e.message) });
+    console.error(`[${req.id ?? '-'}]`, e);
+    return res.status(status).json(cuerpoError('ERROR_INTERNO', 'Error interno.'));
+  }
   if (e.type === 'entity.parse.failed') return res.status(400).json(cuerpoError('JSON_INVALIDO', 'El cuerpo no es JSON válido.'));
   if (e.type === 'entity.too.large') return res.status(413).json(cuerpoError('CUERPO_DEMASIADO_GRANDE', 'El cuerpo es demasiado grande.'));
   console.error(`[${req.id ?? '-'}]`, e);

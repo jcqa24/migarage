@@ -53,7 +53,7 @@ Va detrás de nginx con HTTPS. Usa `proxy_read_timeout 60s`, porque el portal de
 
 | Rutas | Mecanismo |
 |---|---|
-| `/v1/circula/...`, `/v1/multas/...` | `Authorization: Bearer <JWT del backend de la app>` (HS256 con `JWT_SECRET` o RS256/ES256 con `JWT_PUBLIC_KEY`) |
+| `/v1/circula/...`, `/v1/multas/...`, `/v1/verificacion/...` | `Authorization: Bearer <JWT del backend de la app>` (HS256 con `JWT_SECRET` o RS256/ES256 con `JWT_PUBLIC_KEY`) |
 | `/v1/consulta-general/...` | El mismo JWT; se reenvía a circulación/multas y se valida aquí antes de consultar calendario. |
 | `/v1/admin/...` | `X-Admin-Key: <una de ADMIN_API_KEYS>` |
 | `/salud` | pública |
@@ -124,11 +124,33 @@ En Flutter: `Image.memory(base64Decode(r['captcha']['base64']))`. Usa un timeout
 
 Errores: `PLACA_INVALIDA` 400 · `ESTADO_NO_SOPORTADO` 400 · `CONSULTA_NO_ENCONTRADA` / `SIN_CONSULTAS` 404 · `CAPTCHA_INCORRECTO` / `SESION_EXPIRADA` / `PLACA_RECHAZADA` 422 · `DEMASIADAS_PETICIONES` 429 · `PORTAL_NO_DISPONIBLE` / `RESPUESTA_NO_RECONOCIDA` 502 · `SERVICIO_OCUPADO` 503 · `TIEMPO_AGOTADO` 504.
 
+## Verificación
+
+### `GET /v1/verificacion/estados`
+
+Estados con calendario de verificación disponible: `{ "total": 1, "datos": [{ "clave": "CMX", "nombre": "Ciudad de México" }] }`.
+
+### `GET /v1/verificacion/calendario?estado=CMX&placa=ABC1234&tipo_vehiculo=particular`
+
+`estado` es la clave ISO de 3 letras del estado de registro (también acepta `cdmx` y `edomex`). `tipo_vehiculo` acepta `particular`, `transporte_publico` o `carga`. `municipio` es opcional y sirve cuando una regla oficial depende de él.
+
+```json
+{
+  "estado": { "clave": "CMX", "nombre": "Ciudad de México", "base": "estado_registro" },
+  "placa": "ABC1234", "tipo_vehiculo": "particular", "municipio": null, "anio": 2027,
+  "verificacion": { "estatus": "pendiente", "terminacion": "4", "periodo": null, "tipo_programa": null, "fuente": null, "mensaje": "No hay un periodo 2027 cargado..." }
+}
+```
+
+`estatus`: `programada`, `exento`, `voluntaria`, `pendiente`, `no_aplica` o `desconocido`. Sin un periodo cargado la respuesta es `pendiente`: nunca se inventan fechas ni se interpreta la falta de datos como exención. Los periodos se cargan en `src/contextos/verificacion/infraestructura/persistencia/calendarios-2027.js`, siempre con su `fuente` oficial; un periodo mal cargado impide arrancar la API.
+
+Errores: `PLACA_REQUERIDA` / `PLACA_INVALIDA` · `ESTADO_REQUERIDO` / `ESTADO_INVALIDO` / `ESTADO_NO_SOPORTADO` · `TIPO_VEHICULO_REQUERIDO` / `TIPO_VEHICULO_INVALIDO` · `MUNICIPIO_INVALIDO`, todos 400.
+
 ## Consulta general
 
 ### `GET /v1/consulta-general/estados`
 
-Reenvía el catálogo de estados de la API del calendario para que el frontend no necesite conectarse directamente a otro origen.
+Devuelve el mismo catálogo que `GET /v1/verificacion/estados`.
 
 ### `POST /v1/consulta-general/placa`
 
@@ -139,12 +161,12 @@ Recibe una placa y consulta en paralelo circulación actual, los próximos 30 d�
   "placa": "ABC1234",
   "holograma": "1",
   "estado_registro": "CMX",
-  "tipo_vehiculo": "private",
+  "tipo_vehiculo": "particular",
   "municipio": ""
 }
 ```
 
-`holograma` es obligatorio (`00`, `0`, `1`, `2` o `exento`). Por ahora, `estado_registro` y `estado_multas` aceptan solo `CMX`. `tipo_vehiculo` acepta `private`, `public_transport` o `cargo`.
+`holograma` es obligatorio (`00`, `0`, `1`, `2` o `exento`). Por ahora, `estado_registro` y `estado_multas` aceptan solo `CMX`. `tipo_vehiculo` acepta `particular` (por defecto), `transporte_publico` o `carga`.
 
 La respuesta tiene `estado_general` (`completo`, `parcial` o `no_disponible`) y `servicios` con `circulacion`, `dias_no_circula`, `multas`, `verificacion` y `tenencia`. Multas puede venir en estado `requiere_captcha`.
 
@@ -157,8 +179,6 @@ Continúa una consulta de multas iniciada por la ruta general:
 ```
 
 La consulta general obtiene la verificación del calendario servido en el mismo proceso. `MIGARAGE_INTERNAL_URL` permite cambiar la URL interna de este servicio (por defecto `http://127.0.0.1:$PORT`, puerto 3006). `CONSULTA_GENERAL_TIMEOUT_MS` ajusta el timeout por cada servicio (25 segundos por defecto). Ya no es necesario iniciar `verification-calendar-api-2027` por separado ni configurar `VERIFICATION_API_URL`.
-
-El módulo combinado expone también `GET /api/v1/states` y `GET /api/v1/verification/calendar?state=CMX&plate=ABC1234&vehicleType=private`. El catálogo de periodos 2027 parte vacío; devuelve `pending` hasta que se agreguen periodos verificados en `src/modulos/verificacion/rutas.js`.
 
 No hay una API independiente de tenencias. El agregador informa el dato solo cuando viene incluido en la respuesta de multas; de otro modo devuelve `tenencia.estado: "sin_fuente"`.
 
@@ -180,12 +200,16 @@ Las reglas viven en las tablas `reglas_*` y se cachean 60 s (`REGLAS_TTL_SEG`). 
 ```
 src/
   server.js  app.js
-  comun/     auth, errores, placa, límites, ttl-store
+  compartido/dominio/   Placa, Holograma, EntidadFederativa, ErrorDominio
+  contextos/            arquitectura hexagonal: dominio/ · aplicacion/ · infraestructura/ (ver contextos/README.md)
+    verificacion/
+  comun/     auth, errores, placa, límites, ttl-store        (en migración)
   db/        pool compartido y migraciones
-  modulos/circula/  rutas, reglas, tiempo, repos, contingencias/
-  modulos/multas/   rutas, repos, fuentes/cdmx.js, lib/
+  modulos/circula/  rutas, reglas, tiempo, repos, contingencias/   (en migración)
+  modulos/multas/   rutas, repos, fuentes/cdmx.js, lib/              (en migración)
+  modulos/consulta-general/                                         (en migración)
 BD/Juan/     migraciones AAAA_MM_DD_<nombre>_up.sql / _down.sql
-test/        circula/ y multas/ (con portal simulado)
+test/        arquitectura, compartido/, verificacion/, circula/, multas/ (con portal simulado), consulta-vehicular/
 public/      página web servida por la API cuando SERVIR_FRONTEND=true
 ```
 
