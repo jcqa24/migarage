@@ -3,9 +3,9 @@
 import { test, before, after } from 'node:test';
 import assert from 'node:assert/strict';
 import { crearPool } from '../../src/db/pool.js';
-import { crearRepoMysql } from '../../src/modulos/circula/repo-mysql.js';
+import { crearRepositorioCirculacionMysql } from '../../src/contextos/circulacion/infraestructura/persistencia/RepositorioCirculacionMysql.js';
 import { crearRepoMultasMysql } from '../../src/modulos/multas/repo-mysql.js';
-import { REGLAS_DEFAULT } from '../../src/modulos/circula/reglas.js';
+import { REGLAS_DEFAULT } from '../../src/contextos/circulacion/dominio/reglas.js';
 import { listarMigraciones, aplicar } from '../../src/db/migrar.js';
 
 const activo = Boolean(process.env.DB_TEST_NAME);
@@ -14,7 +14,7 @@ let repo, pool;
 before(async () => {
   if (!activo) return;
   pool = crearPool({ database: process.env.DB_TEST_NAME, multipleStatements: true });
-  repo = crearRepoMysql({ pool });
+  repo = crearRepositorioCirculacionMysql({ pool });
   for (const f of (await listarMigraciones('down')).reverse()) await aplicar(pool, f);
   for (const f of await listarMigraciones('up')) await aplicar(pool, f);
 });

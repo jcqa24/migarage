@@ -1,20 +1,37 @@
 // Motor de reglas del Hoy No Circula y contingencias ambientales.
 // Las reglas son DATOS (tablas reglas_* en la BD); aquí solo está la lógica que las aplica.
 // Funciones puras: no tocan BD ni reloj.
-import { diaSemana, numeroSabadoDelMes, minutosDelDia, esHoraValida, NOMBRE_DIA } from './tiempo.js';
+import { ErrorDominio } from '../../../compartido/dominio/ErrorDominio.js';
+import { VALORES_HOLOGRAMA } from '../../../compartido/dominio/Holograma.js';
+import { diaSemana, numeroSabadoDelMes, minutosDelDia, esHoraValida, NOMBRE_DIA } from './fechas.js';
 
-export const HOLOGRAMAS = ['00', '0', '1', '2', 'exento'];
+/** @typedef {import('./Vehiculo.js').Vehiculo} Vehiculo */
+/** @typedef {{ tipo: string, descripcion: string }} Motivo */
+/** @typedef {{ hologramas: string[], terminaciones?: number[] }} Restriccion */
+/** @typedef {{ fecha: string, fase: string, restricciones: Restriccion[], fuente?: string, notas?: string | null }} Contingencia */
+/** @typedef {{ fecha: string, motivo: string }} Suspension */
+/**
+ * @typedef {object} Reglas
+ * @property {{ inicio: string, fin: string }} horario
+ * @property {Record<string, { dia: number, engomado: string }>} terminaciones
+ * @property {Record<string, { restringe_entre_semana: boolean, exento_total: boolean }>} hologramas
+ * @property {{ holograma: string, paridad: string, numero: number }[]} sabados
+ * @property {Record<string, { holograma: string, criterio: string }[]>} contingencia
+ */
+
 export const PARIDADES_SABADO = ['par', 'impar', 'todas'];
 export const CRITERIOS_CONTINGENCIA = ['todas', 'paridad', 'engomado_dia'];
 export const FASES = ['1', '2'];
 
 const PARES = [0, 2, 4, 6, 8];
 const IMPARES = [1, 3, 5, 7, 9];
+/** @param {number} t */
 const paridadDe = (t) => (t % 2 === 0 ? 'par' : 'impar');
 
 /**
  * Reglas por defecto. Son las mismas que BD/Juan/2026_11_30_crear_tablas_reglas_up.sql; se usan en tests y en
  * el repositorio en memoria.
+ * @type {Readonly<Reglas>}
  */
 export const REGLAS_DEFAULT = Object.freeze({
   horario: { inicio: '05:00', fin: '22:00' },
@@ -49,34 +66,34 @@ export const REGLAS_DEFAULT = Object.freeze({
   },
 });
 
-/** Último dígito numérico de la placa (las placas pueden terminar en letra). */
-export function ultimoDigito(placa) {
-  const m = String(placa).match(/(\d)\D*$/);
-  return m ? Number(m[1]) : null;
-}
-
-/** Terminaciones cuyo engomado corresponde a un día entre semana (1..5). */
+/** Terminaciones cuyo engomado corresponde a un día entre semana (1..5). @param {Reglas} reglas @param {number} dia */
 export function terminacionesDelDia(reglas, dia) {
   return Object.entries(reglas.terminaciones)
     .filter(([, x]) => x.dia === dia)
     .map(([t]) => Number(t));
 }
 
-export const esExento = (reglas, v) => Boolean(v.discapacidad) || Boolean(reglas.hologramas[v.holograma]?.exento_total);
+/** @param {Reglas} reglas @param {Vehiculo} v */
+export const esExento = (reglas, v) => v.discapacidad || Boolean(reglas.hologramas[v.holograma.valor]?.exento_total);
 
+/** @param {Reglas} reglas @param {Vehiculo} vehiculo */
 function sabadosQueNoCircula(reglas, vehiculo) {
-  const p = paridadDe(ultimoDigito(vehiculo.placa));
+  const p = paridadDe(vehiculo.terminacion);
   return reglas.sabados
-    .filter((s) => s.holograma === vehiculo.holograma && (s.paridad === 'todas' || s.paridad === p))
+    .filter((s) => s.holograma === vehiculo.holograma.valor && (s.paridad === 'todas' || s.paridad === p))
     .map((s) => s.numero);
 }
 
-/** Restricción ordinaria del Hoy No Circula para una fecha. Devuelve motivo o null. */
+/**
+ * Restricción ordinaria del Hoy No Circula para una fecha.
+ * @param {Reglas} reglas @param {string} fecha @param {Vehiculo} vehiculo
+ * @returns {Motivo | null}
+ */
 export function restriccionOrdinaria(reglas, fecha, vehiculo) {
   if (esExento(reglas, vehiculo)) return null;
-  const t = ultimoDigito(vehiculo.placa);
+  const t = vehiculo.terminacion;
+  const h = vehiculo.holograma.valor;
   const dia = diaSemana(fecha);
-  const h = vehiculo.holograma;
 
   const term = reglas.terminaciones[t];
   if (dia >= 1 && dia <= 5 && reglas.hologramas[h]?.restringe_entre_semana && term?.dia === dia) {
@@ -109,11 +126,15 @@ export function restriccionOrdinaria(reglas, fecha, vehiculo) {
  *
  * El resultado se guarda tal cual en la contingencia, así que un cambio posterior de reglas
  * no altera las contingencias ya registradas.
+ * @param {Reglas} reglas @param {string} fecha @param {string} fase
+ * @param {{ paridad?: string, terminacionesEngomado?: number[] }} [opciones]
+ * @returns {Restriccion[]}
  */
 export function restriccionesPorFase(reglas, fecha, fase, { paridad = 'impar', terminacionesEngomado } = {}) {
   const filas = reglas.contingencia[String(fase)];
-  if (!filas) throw new Error(`Fase de contingencia inválida: ${fase}`);
+  if (!filas) throw new ErrorDominio('FASE_INVALIDA', '"fase" debe ser 1 o 2.');
   const dia = diaSemana(fecha);
+  /** @type {Record<string, number[] | undefined>} */
   const porCriterio = {
     todas: undefined,
     paridad: paridad === 'par' ? PARES : IMPARES,
@@ -131,23 +152,29 @@ export function restriccionesPorFase(reglas, fecha, fase, { paridad = 'impar', t
   return out;
 }
 
-/** Restricción por contingencia ambiental. Devuelve motivo o null. */
+/**
+ * Restricción por contingencia ambiental.
+ * @param {Reglas} reglas @param {Contingencia | null} contingencia @param {Vehiculo} vehiculo
+ * @returns {Motivo | null}
+ */
 export function restriccionContingencia(reglas, contingencia, vehiculo) {
   if (!contingencia || esExento(reglas, vehiculo)) return null;
-  const t = ultimoDigito(vehiculo.placa);
+  const t = vehiculo.terminacion;
+  const h = vehiculo.holograma.valor;
   const aplica = contingencia.restricciones.some(
-    (r) => r.hologramas.includes(vehiculo.holograma) && (!r.terminaciones || r.terminaciones.includes(t)),
+    (r) => r.hologramas.includes(h) && (!r.terminaciones || r.terminaciones.includes(t)),
   );
   if (!aplica) return null;
   return {
     tipo: 'contingencia',
-    descripcion: `Contingencia ambiental Fase ${contingencia.fase === '2' ? 'II' : 'I'}: holograma ${vehiculo.holograma}, terminación ${t} no circula.`,
+    descripcion: `Contingencia ambiental Fase ${contingencia.fase === '2' ? 'II' : 'I'}: holograma ${h}, terminación ${t} no circula.`,
   };
 }
 
 /**
- * Evalúa un día completo.
- * @returns {{ restringido: boolean, motivos: object[] }}
+ * Evalúa un día completo. Una suspensión anula la restricción ordinaria, pero no la contingencia.
+ * @param {{ reglas: Reglas, fecha: string, vehiculo: Vehiculo, contingencia?: Contingencia | null, suspension?: Suspension | null }} p
+ * @returns {{ restringido: boolean, motivos: Motivo[] }}
  */
 export function evaluarDia({ reglas, fecha, vehiculo, contingencia = null, suspension = null }) {
   const motivos = [];
@@ -160,11 +187,13 @@ export function evaluarDia({ reglas, fecha, vehiculo, contingencia = null, suspe
   return { restringido: motivos.length > 0, motivos };
 }
 
+/** @param {Reglas} reglas @param {string} hora HH:MM */
 export function dentroDeHorario(reglas, hora) {
   const m = minutosDelDia(hora);
   return m >= minutosDelDia(reglas.horario.inicio) && m < minutosDelDia(reglas.horario.fin);
 }
 
+/** @param {number[]} ns */
 const listaSabados = (ns) => {
   if (!ns.length) return null;
   if (ns.length === 5) return 'todos los sábados';
@@ -172,13 +201,13 @@ const listaSabados = (ns) => {
   return `${txt.length > 1 ? `${txt.slice(0, -1).join(', ')} y ${txt.at(-1)}` : txt[0]} sábado del mes`;
 };
 
-/** Texto de la regla ordinaria para mostrar al usuario. */
+/** Texto de la regla ordinaria para mostrar al usuario. @param {Reglas} reglas @param {Vehiculo} vehiculo */
 export function resumenRegla(reglas, vehiculo) {
   const { horario } = reglas;
   if (esExento(reglas, vehiculo)) return { exento: true, descripcion: 'Exento: circula todos los días, incluso en contingencia.' };
 
-  const t = ultimoDigito(vehiculo.placa);
-  const h = vehiculo.holograma;
+  const t = vehiculo.terminacion;
+  const h = vehiculo.holograma.valor;
   const term = reglas.terminaciones[t];
   const entreSemana = reglas.hologramas[h]?.restringe_entre_semana ? term : null;
   const sabados = listaSabados([...new Set(sabadosQueNoCircula(reglas, vehiculo))].sort((a, b) => a - b));
@@ -196,12 +225,16 @@ export function resumenRegla(reglas, vehiculo) {
   };
 }
 
-export class ReglasInvalidas extends Error {}
-
-/** Valida y normaliza un objeto de reglas completo (para PUT /v1/admin/reglas). */
+/**
+ * Valida y normaliza un objeto de reglas completo (para el reemplazo desde administración).
+ * @param {any} r
+ * @returns {Reglas}
+ * @throws {ErrorDominio} REGLAS_INVALIDAS
+ */
 export function validarReglas(r) {
+  /** @param {string} m @returns {never} */
   const fallo = (m) => {
-    throw new ReglasInvalidas(m);
+    throw new ErrorDominio('REGLAS_INVALIDAS', m);
   };
   if (!r || typeof r !== 'object') fallo('Las reglas deben ser un objeto.');
   const { horario, terminaciones, hologramas, sabados, contingencia } = r;
@@ -210,6 +243,7 @@ export function validarReglas(r) {
     fallo('horario: "inicio" y "fin" en HH:MM, con inicio < fin.');
   }
 
+  /** @type {Reglas['terminaciones']} */
   const term = {};
   for (let t = 0; t <= 9; t++) {
     const x = terminaciones?.[t];
@@ -219,8 +253,9 @@ export function validarReglas(r) {
     term[t] = { dia: x.dia, engomado: x.engomado.trim().slice(0, 20) };
   }
 
+  /** @type {Reglas['hologramas']} */
   const hol = {};
-  for (const h of HOLOGRAMAS) {
+  for (const h of VALORES_HOLOGRAMA) {
     const x = hologramas?.[h];
     if (!x || typeof x.restringe_entre_semana !== 'boolean' || typeof x.exento_total !== 'boolean') {
       fallo(`hologramas.${h}: requiere "restringe_entre_semana" y "exento_total" (booleanos).`);
@@ -230,8 +265,8 @@ export function validarReglas(r) {
 
   if (!Array.isArray(sabados)) fallo('"sabados" debe ser un arreglo.');
   const vistos = new Set();
-  const sab = sabados.map((s, i) => {
-    if (!HOLOGRAMAS.includes(s?.holograma) || !PARIDADES_SABADO.includes(s.paridad) || !Number.isInteger(s.numero) || s.numero < 1 || s.numero > 5) {
+  const sab = sabados.map((/** @type {any} */ s, /** @type {number} */ i) => {
+    if (!VALORES_HOLOGRAMA.includes(s?.holograma) || !PARIDADES_SABADO.includes(s.paridad) || !Number.isInteger(s.numero) || s.numero < 1 || s.numero > 5) {
       fallo(`sabados[${i}]: requiere "holograma", "paridad" (par|impar|todas) y "numero" (1-5).`);
     }
     const k = `${s.holograma}|${s.paridad}|${s.numero}`;
@@ -240,13 +275,14 @@ export function validarReglas(r) {
     return { holograma: s.holograma, paridad: s.paridad, numero: s.numero };
   });
 
+  /** @type {Reglas['contingencia']} */
   const cont = {};
   for (const f of FASES) {
     const filas = contingencia?.[f];
     if (!Array.isArray(filas)) fallo(`contingencia.${f} debe ser un arreglo.`);
     const hs = new Set();
-    cont[f] = filas.map((x, i) => {
-      if (!HOLOGRAMAS.includes(x?.holograma) || !CRITERIOS_CONTINGENCIA.includes(x.criterio)) {
+    cont[f] = filas.map((/** @type {any} */ x, /** @type {number} */ i) => {
+      if (!VALORES_HOLOGRAMA.includes(x?.holograma) || !CRITERIOS_CONTINGENCIA.includes(x.criterio)) {
         fallo(`contingencia.${f}[${i}]: requiere "holograma" y "criterio" (${CRITERIOS_CONTINGENCIA.join('|')}).`);
       }
       if (hs.has(x.holograma)) fallo(`contingencia.${f}: holograma ${x.holograma} repetido.`);

@@ -8,7 +8,8 @@ import jwt from 'jsonwebtoken';
 import { crearMockPortal } from '../multas/mock-portal.js';
 import { crearApp } from '../../src/app.js';
 import { crearFuenteCdmx } from '../../src/modulos/multas/fuentes/cdmx.js';
-import { crearRepoMemoria } from '../../src/modulos/circula/repo-memoria.js';
+import { crearRepositorioCirculacionMemoria } from '../../src/contextos/circulacion/infraestructura/persistencia/RepositorioCirculacionMemoria.js';
+import { crearModuloCirculacion } from '../../src/contextos/circulacion/infraestructura/modulo.js';
 import { crearRepoMultasMemoria } from '../../src/modulos/multas/repo-memoria.js';
 import { crearAuthBearer, crearAuthAdmin } from '../../src/comun/auth.js';
 
@@ -31,7 +32,7 @@ async function levantar({ fuentes }) {
   process.env.MIGARAGE_INTERNAL_URL = base;
   try {
     const app = crearApp({
-      circula: { repo: crearRepoMemoria() },
+      circulacion: crearModuloCirculacion({ repositorio: crearRepositorioCirculacionMemoria() }),
       multas: { repo: crearRepoMultasMemoria(), fuentes, consultasPorMinuto: 50 },
       authBearer: crearAuthBearer({ secreto: SECRETO }),
       authAdmin: crearAuthAdmin(['admin']),

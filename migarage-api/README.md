@@ -2,7 +2,7 @@
 
 API de la app Migarage. Un solo servicio, con consultas limitadas por ahora a Ciudad de México:
 
-- **circula**: dice si un vehículo circula en CDMX (Hoy No Circula, contingencias Fase I/II, horario 05:00–22:00, zona `America/Mexico_City`).
+- **circulación**: dice si un vehículo circula en CDMX (Hoy No Circula, contingencias Fase I/II, horario 05:00–22:00, zona `America/Mexico_City`).
 - **multas**: consulta infracciones de CDMX en el portal de la SAF (con CAPTCHA que teclea el usuario).
 - **consulta general**: agrega circulación, días restringidos, multas CDMX y calendario de verificación 2027 en una sola respuesta.
 - **verificación**: sirve el calendario 2027 de CDMX desde el mismo servidor.
@@ -53,18 +53,18 @@ Va detrás de nginx con HTTPS. Usa `proxy_read_timeout 60s`, porque el portal de
 
 | Rutas | Mecanismo |
 |---|---|
-| `/v1/circula/...`, `/v1/multas/...`, `/v1/verificacion/...` | `Authorization: Bearer <JWT del backend de la app>` (HS256 con `JWT_SECRET` o RS256/ES256 con `JWT_PUBLIC_KEY`) |
+| `/v1/circulacion/...`, `/v1/multas/...`, `/v1/verificacion/...` | `Authorization: Bearer <JWT del backend de la app>` (HS256 con `JWT_SECRET` o RS256/ES256 con `JWT_PUBLIC_KEY`) |
 | `/v1/consulta-general/...` | El mismo JWT; se reenvía a circulación/multas y se valida aquí antes de consultar calendario. |
-| `/v1/admin/...` | `X-Admin-Key: <una de ADMIN_API_KEYS>` |
+| `/v1/circulacion/admin/...` | `X-Admin-Key: <una de ADMIN_API_KEYS>` |
 | `/salud` | pública |
 
 Límites por usuario (`sub` del JWT): 60 peticiones/min en general y 5 consultas nuevas de multas/min. Además, como máximo 3 peticiones simultáneas al portal en todo el servicio.
 
 Errores, siempre con el mismo formato: `{ "error": { "codigo": "...", "mensaje": "..." } }`. Cada respuesta trae el encabezado `X-Request-Id`.
 
-## Circula
+## Circulación
 
-### `POST /v1/circula/consultas`
+### `POST /v1/circulacion/consultas`
 
 ```json
 { "placa": "MAB1235", "holograma": "1", "discapacidad": false, "fecha": "2026-11-30", "hora": "09:00" }
@@ -83,13 +83,17 @@ Errores, siempre con el mismo formato: `{ "error": { "codigo": "...", "mensaje":
 }
 ```
 
-### `POST /v1/circula/dias-no-circula`
+### `POST /v1/circulacion/dias-no-circula`
 
 ```json
 { "placa": "MAB1235", "holograma": "1", "desde": "2026-11-30", "dias": 30 }
 ```
 
 Devuelve las fechas en que no circula (hasta 90 días), con sus motivos y la regla en texto.
+
+La `placa` debe tener de 5 a 8 caracteres alfanuméricos e incluir un dígito (se ignoran espacios y guiones), igual en toda la API.
+
+Errores: `PLACA_REQUERIDA` / `PLACA_INVALIDA` / `HOLOGRAMA_INVALIDO` / `FECHA_INVALIDA` / `HORA_INVALIDA` / `DIAS_INVALIDO` 400 · `HOLOGRAMA_REQUERIDO` 422. En administración también: `VEHICULO_NO_ENCONTRADO` / `CONTINGENCIA_NO_ENCONTRADA` / `SUSPENSION_NO_ENCONTRADA` 404 · `FASE_INVALIDA` / `PARIDAD_INVALIDA` / `PARIDAD_REQUERIDA` / `RESTRICCIONES_INVALIDAS` / `TERMINACIONES_INVALIDAS` / `MOTIVO_REQUERIDO` / `REGLAS_INVALIDAS` 400 · `SIN_FUENTE` 409.
 
 ## Multas
 
@@ -182,18 +186,18 @@ La consulta general obtiene la verificación del calendario servido en el mismo 
 
 No hay una API independiente de tenencias. El agregador informa el dato solo cuando viene incluido en la respuesta de multas; de otro modo devuelve `tenencia.estado: "sin_fuente"`.
 
-## Administración (`X-Admin-Key`)
+## Administración de circulación (`X-Admin-Key`)
 
 | Método y ruta | Body |
 |---|---|
-| `PUT` / `GET` / `DELETE /v1/admin/vehiculos/:placa` | `{ "holograma": "1", "discapacidad": false }` (corrección manual) |
-| `POST /v1/admin/contingencias` | `{ "fecha", "fase": 1, "paridad": "impar", "terminaciones_engomado"?, "restricciones"?, "notas"? }` |
-| `GET /v1/admin/contingencias?desde&hasta` · `DELETE /v1/admin/contingencias/:fecha` | |
-| `POST /v1/admin/contingencias/sincronizar` | Lee la fuente automática en ese momento |
-| `POST` / `GET /v1/admin/suspensiones` · `DELETE /v1/admin/suspensiones/:fecha` | `{ "fecha", "motivo" }` |
-| `GET` / `PUT /v1/admin/reglas` | El PUT reemplaza todas las reglas (se valida completo, en una transacción) |
+| `PUT` / `GET` / `DELETE /v1/circulacion/admin/vehiculos/:placa` | `{ "holograma": "1", "discapacidad": false }` (corrección manual) |
+| `POST /v1/circulacion/admin/contingencias` | `{ "fecha", "fase": 1, "paridad": "impar", "terminaciones_engomado"?, "restricciones"?, "notas"? }` |
+| `GET /v1/circulacion/admin/contingencias?desde&hasta` · `DELETE /v1/circulacion/admin/contingencias/:fecha` | |
+| `POST /v1/circulacion/admin/contingencias/sincronizar` | Lee la fuente automática en ese momento |
+| `POST` / `GET /v1/circulacion/admin/suspensiones` · `DELETE /v1/circulacion/admin/suspensiones/:fecha` | `{ "fecha", "motivo" }` |
+| `GET` / `PUT /v1/circulacion/admin/reglas` | El PUT reemplaza todas las reglas (se valida completo, en una transacción) |
 
-Las reglas viven en las tablas `reglas_*` y se cachean 60 s (`REGLAS_TTL_SEG`). Un `PUT /v1/admin/reglas` se aplica de inmediato.
+Las reglas viven en las tablas `reglas_*` y se cachean 60 s (`REGLAS_TTL_SEG`). Un `PUT /v1/circulacion/admin/reglas` se aplica de inmediato.
 
 ## Estructura
 
@@ -205,11 +209,11 @@ src/
     verificacion/
   comun/     auth, errores, placa, límites, ttl-store        (en migración)
   db/        pool compartido y migraciones
-  modulos/circula/  rutas, reglas, tiempo, repos, contingencias/   (en migración)
+    circulacion/        Hoy No Circula, contingencias, suspensiones y reglas (con monitor de contingencias)
   modulos/multas/   rutas, repos, fuentes/cdmx.js, lib/              (en migración)
   modulos/consulta-general/                                         (en migración)
 BD/Juan/     migraciones AAAA_MM_DD_<nombre>_up.sql / _down.sql
-test/        arquitectura, compartido/, verificacion/, circula/, multas/ (con portal simulado), consulta-vehicular/
+test/        arquitectura, compartido/, verificacion/, circulacion/, multas/ (con portal simulado), consulta-vehicular/
 public/      página web servida por la API cuando SERVIR_FRONTEND=true
 ```
 

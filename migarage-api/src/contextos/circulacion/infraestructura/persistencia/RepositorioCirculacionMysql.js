@@ -1,7 +1,8 @@
-// Repositorio MySQL / MariaDB del módulo circula.
+// Adaptador MySQL / MariaDB del puerto RepositorioCirculacion.
 // Recibe el pool compartido del servicio (src/db/pool.js).
 
-export function crearRepoMysql({ pool }) {
+/** @returns {import('../../aplicacion/puertos.js').RepositorioCirculacion & { pool: any }} */
+export function crearRepositorioCirculacionMysql({ pool }) {
 
   // En MariaDB, JSON es alias de LONGTEXT y llega como string.
   const json = (x) => (typeof x === 'string' ? JSON.parse(x) : x);

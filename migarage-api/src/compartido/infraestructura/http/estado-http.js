@@ -4,6 +4,7 @@
 const ESTADOS = {
   ESTADO_NO_SOPORTADO: 400,
   HOLOGRAMA_REQUERIDO: 422,
+  SIN_FUENTE: 409, // la operación necesita una fuente externa que no está configurada
   PERIODO_INVALIDO: 500, // dato mal cargado en el catálogo: es un error nuestro, no de quien consulta
 };
 

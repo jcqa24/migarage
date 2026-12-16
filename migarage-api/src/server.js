@@ -1,26 +1,30 @@
 import { crearApp } from './app.js';
 import { crearPool } from './db/pool.js';
-import { crearRepoMysql } from './modulos/circula/repo-mysql.js';
-import { crearRepoMemoria } from './modulos/circula/repo-memoria.js';
-import { crearFuenteContingencia } from './modulos/circula/contingencias/fuente.js';
-import { iniciarMonitor } from './modulos/circula/contingencias/monitor.js';
+import { crearModuloCirculacion } from './contextos/circulacion/infraestructura/modulo.js';
+import { crearRepositorioCirculacionMysql } from './contextos/circulacion/infraestructura/persistencia/RepositorioCirculacionMysql.js';
+import { crearRepositorioCirculacionMemoria } from './contextos/circulacion/infraestructura/persistencia/RepositorioCirculacionMemoria.js';
+import { crearFuenteContingencia } from './contextos/circulacion/infraestructura/externos/FuenteContingenciaHttp.js';
+import { iniciarMonitor } from './contextos/circulacion/infraestructura/monitor-contingencias.js';
 import { crearRepoMultasMysql } from './modulos/multas/repo-mysql.js';
 import { crearRepoMultasMemoria } from './modulos/multas/repo-memoria.js';
 
 const demoMode = process.env.DEMO_MODE === 'true';
 const pool = demoMode ? null : crearPool();
-const fuenteContingencia = crearFuenteContingencia();
 const port = Number(process.env.PORT || 3006);
-const repoCircula = demoMode ? crearRepoMemoria() : crearRepoMysql({ pool });
+
+const circulacion = crearModuloCirculacion({
+  repositorio: demoMode ? crearRepositorioCirculacionMemoria() : crearRepositorioCirculacionMysql({ pool }),
+  fuenteContingencia: crearFuenteContingencia(),
+});
 
 const app = crearApp({
-  circula: { repo: repoCircula, fuenteContingencia },
+  circulacion,
   multas: { repo: demoMode ? crearRepoMultasMemoria() : crearRepoMultasMysql({ pool }) },
   saludBd: () => demoMode ? Promise.resolve() : pool.query('SELECT 1'),
 });
 
 const server = app.listen(port, () => console.log(`API de Migarage escuchando en :${port}${demoMode ? ' (DEMO en memoria)' : ''}`));
-const monitor = iniciarMonitor({ fuente: fuenteContingencia, repo: repoCircula });
+const monitor = iniciarMonitor({ casos: circulacion.casos });
 
 for (const s of ['SIGINT', 'SIGTERM']) {
   process.on(s, () => {

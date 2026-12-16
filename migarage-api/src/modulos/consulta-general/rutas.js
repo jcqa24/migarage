@@ -68,8 +68,8 @@ export function crearModuloConsultaGeneral({
         .catch(resumenError);
     };
     const [circulacion, dias, multas, verificacion] = await Promise.all([
-      consultar(`${api}/v1/circula/consultas`, { method: 'POST', token, body: { placa, holograma: String(b.holograma), discapacidad: b.discapacidad === true } }).then(x => ({ estado: 'consultado', datos: x.data })).catch(resumenError),
-      consultar(`${api}/v1/circula/dias-no-circula`, { method: 'POST', token, body: { placa, holograma: String(b.holograma), discapacidad: b.discapacidad === true, dias: 30 } }).then(x => ({ estado: 'consultado', datos: x.data })).catch(resumenError),
+      consultar(`${api}/v1/circulacion/consultas`, { method: 'POST', token, body: { placa, holograma: String(b.holograma), discapacidad: b.discapacidad === true } }).then(x => ({ estado: 'consultado', datos: x.data })).catch(resumenError),
+      consultar(`${api}/v1/circulacion/dias-no-circula`, { method: 'POST', token, body: { placa, holograma: String(b.holograma), discapacidad: b.discapacidad === true, dias: 30 } }).then(x => ({ estado: 'consultado', datos: x.data })).catch(resumenError),
       consultaMultas(),
       consultar(`${ver}/v1/verificacion/calendario?${qs}`, { token }).then(x => ({ estado: 'consultado', datos: x.data })).catch(resumenError),
     ]);

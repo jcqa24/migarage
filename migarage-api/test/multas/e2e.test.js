@@ -4,7 +4,8 @@ import jwt from 'jsonwebtoken';
 import { crearMockPortal } from './mock-portal.js';
 import { crearApp } from '../../src/app.js';
 import { crearFuenteCdmx } from '../../src/modulos/multas/fuentes/cdmx.js';
-import { crearRepoMemoria } from '../../src/modulos/circula/repo-memoria.js';
+import { crearRepositorioCirculacionMemoria } from '../../src/contextos/circulacion/infraestructura/persistencia/RepositorioCirculacionMemoria.js';
+import { crearModuloCirculacion } from '../../src/contextos/circulacion/infraestructura/modulo.js';
 import { crearRepoMultasMemoria } from '../../src/modulos/multas/repo-memoria.js';
 import { crearAuthBearer, crearAuthAdmin } from '../../src/comun/auth.js';
 
@@ -24,7 +25,7 @@ before(async () => {
   const pp = portal.address().port;
   repoMultas = crearRepoMultasMemoria();
   api = crearApp({
-    circula: { repo: crearRepoMemoria() },
+    circulacion: crearModuloCirculacion({ repositorio: crearRepositorioCirculacionMemoria() }),
     multas: { repo: repoMultas, fuentes: { cdmx: crearFuenteCdmx({ baseUrl: `http://127.0.0.1:${pp}` }) }, consultasPorMinuto: 6 },
     authBearer: crearAuthBearer({ secreto: SECRETO }),
     authAdmin: crearAuthAdmin(['admin']),

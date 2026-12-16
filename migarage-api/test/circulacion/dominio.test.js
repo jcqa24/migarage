@@ -1,19 +1,24 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { evaluarDia, ultimoDigito, restriccionesPorFase as rpf, dentroDeHorario as dh, resumenRegla, validarReglas, REGLAS_DEFAULT as R } from '../../src/modulos/circula/reglas.js';
-import { interpretarComunicado } from '../../src/modulos/circula/contingencias/fuente.js';
-import { fechaObjetivo } from '../../src/modulos/circula/contingencias/monitor.js';
-import { ahoraCdmx } from '../../src/modulos/circula/tiempo.js';
+import { evaluarDia, restriccionesPorFase as rpf, dentroDeHorario as dh, resumenRegla, validarReglas, REGLAS_DEFAULT as R } from '../../src/contextos/circulacion/dominio/reglas.js';
+import { fechaObjetivo, normalizarRestricciones } from '../../src/contextos/circulacion/dominio/contingencia.js';
+import { Vehiculo } from '../../src/contextos/circulacion/dominio/Vehiculo.js';
+import { ErrorDominio } from '../../src/compartido/dominio/ErrorDominio.js';
+import { interpretarComunicado } from '../../src/contextos/circulacion/infraestructura/externos/FuenteContingenciaHttp.js';
+import { ahoraCdmx } from '../../src/contextos/circulacion/infraestructura/externos/reloj-cdmx.js';
 
-const v = (placa, holograma, discapacidad = false) => ({ placa, holograma, discapacidad });
+const v = (placa, holograma, discapacidad = false) => Vehiculo.crear({ placa, holograma, discapacidad });
 const r = (fecha, veh, extra = {}) => evaluarDia({ reglas: R, fecha, vehiculo: veh, ...extra }).restringido;
 const restriccionesPorFase = (...a) => rpf(R, ...a);
 const dentroDeHorario = (h) => dh(R, h);
 
-test('último dígito, aunque la placa termine en letra', () => {
-  assert.equal(ultimoDigito('MAB1235'), 5);
-  assert.equal(ultimoDigito('ABC123D'), 3);
-  assert.equal(ultimoDigito('ABCD'), null);
+test('Vehiculo: terminación numérica, aunque la placa termine en letra', () => {
+  assert.equal(v('MAB1235', '1').terminacion, 5);
+  assert.equal(v('ABC123D', '1').terminacion, 3);
+  assert.throws(() => v('ABCDE', '1'), { codigo: 'PLACA_INVALIDA' });
+  assert.throws(() => v('ABC1235', '9'), { codigo: 'HOLOGRAMA_INVALIDO' });
+  assert.equal(v('ABC1235', '1', 'true').discapacidad, true);
+  assert.equal(v('ABC1235', '1', 'si').discapacidad, false);
 });
 
 test('entre semana por terminación (hologramas 1 y 2)', () => {
@@ -96,7 +101,7 @@ test('las reglas por defecto pasan su propia validación', () => {
 test('validación rechaza reglas incompletas', () => {
   const malo = structuredClone(R);
   delete malo.terminaciones[3];
-  assert.throws(() => validarReglas(malo), /terminaciones\.3/);
+  assert.throws(() => validarReglas(malo), (e) => e instanceof ErrorDominio && e.codigo === 'REGLAS_INVALIDAS' && /terminaciones\.3/.test(e.message));
   assert.throws(() => validarReglas({ ...structuredClone(R), horario: { inicio: '22:00', fin: '05:00' } }), /horario/);
 });
 
@@ -110,4 +115,12 @@ test('resumen de la regla', () => {
   assert.match(resumenRegla(R, v('ABC1235', '1')).descripcion, /lunes ni 1\.º y 3\.º sábado/);
   assert.equal(resumenRegla(R, v('ABC1232', '2')).sabados, 'todos los sábados');
   assert.match(resumenRegla(R, v('ABC1232', '00')).descripcion, /circula todos los días/);
+});
+
+test('contingencia: restricciones explícitas y fase inválida', () => {
+  assert.deepEqual(normalizarRestricciones([{ hologramas: ['1'], terminaciones: [1, 1, 3] }]), [{ hologramas: ['1'], terminaciones: [1, 3] }]);
+  assert.throws(() => normalizarRestricciones([]), { codigo: 'RESTRICCIONES_INVALIDAS' });
+  assert.throws(() => normalizarRestricciones([{ hologramas: ['9'] }]), { codigo: 'RESTRICCIONES_INVALIDAS' });
+  assert.throws(() => normalizarRestricciones([{ hologramas: ['1'], terminaciones: [10] }]), { codigo: 'TERMINACIONES_INVALIDAS' });
+  assert.throws(() => restriccionesPorFase('2026-12-01', '3'), { codigo: 'FASE_INVALIDA' });
 });

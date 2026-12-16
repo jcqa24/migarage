@@ -1,4 +1,4 @@
-// API de Migarage: un solo servicio con los módulos circula y multas.
+// API de Migarage: un solo servicio con los contextos circulación, verificación, multas y consulta general.
 import express from 'express';
 import { randomUUID } from 'node:crypto';
 import { fileURLToPath } from 'node:url';
@@ -6,14 +6,14 @@ import { readFile } from 'node:fs/promises';
 import { crearAuthBearer, crearAuthAdmin } from './comun/auth.js';
 import { crearLimitador } from './comun/limite.js';
 import { manejadorErrores, rutaNoEncontrada } from './comun/errores.js';
-import { crearModuloCircula } from './modulos/circula/rutas.js';
 import { crearModuloMultas } from './modulos/multas/rutas.js';
 import { crearModuloConsultaGeneral } from './modulos/consulta-general/rutas.js';
 import { crearModuloVerificacion } from './contextos/verificacion/infraestructura/modulo.js';
 
 /**
  * @param {object} deps
- * @param {object} deps.circula       dependencias de crearModuloCircula ({ repo, fuenteContingencia, reloj, ... })
+ * @param {ReturnType<typeof import('./contextos/circulacion/infraestructura/modulo.js').crearModuloCirculacion>} deps.circulacion
+ *                                    módulo ya ensamblado (server.js también usa sus casos para el monitor)
  * @param {object} deps.multas        dependencias de crearModuloMultas ({ repo, fuentes, ... })
  * @param {object} [deps.verificacion] dependencias de crearModuloVerificacion ({ repositorio, anio })
  * @param {Function} [deps.saludBd]   async () => void; lanza si la BD no responde
@@ -23,7 +23,7 @@ import { crearModuloVerificacion } from './contextos/verificacion/infraestructur
  * @param {boolean} [deps.paginaPrueba] sirve /public (página de prueba de multas)
  */
 export function crearApp({
-  circula,
+  circulacion,
   multas,
   verificacion: depsVerificacion = {},
   saludBd = async () => {},
@@ -32,7 +32,7 @@ export function crearApp({
   peticionesPorMinuto = Number(process.env.PETICIONES_POR_MIN ?? 60),
   paginaPrueba = process.env.SERVIR_FRONTEND === 'true' || process.env.NODE_ENV !== 'production',
 }) {
-  const modCircula = crearModuloCircula(circula);
+  if (!circulacion?.rutasPublicas) throw new Error('crearApp requiere el módulo de circulación (crearModuloCirculacion).');
   const modMultas = crearModuloMultas(multas);
   const consultaGeneral = crearModuloConsultaGeneral();
   const verificacion = crearModuloVerificacion(depsVerificacion);
@@ -50,7 +50,7 @@ export function crearApp({
 
   app.get('/salud', async (_req, res) => {
     await saludBd();
-    res.json({ ok: true, circula: await modCircula.salud(), multas: await modMultas.salud() });
+    res.json({ ok: true, circulacion: await circulacion.salud(), multas: await modMultas.salud() });
   });
 
   if (paginaPrueba) {
@@ -68,10 +68,11 @@ export function crearApp({
   }
   const limiteGeneral = crearLimitador({ max: peticionesPorMinuto, nombre: 'general' });
   app.use('/v1/verificacion', authBearer, limiteGeneral, verificacion.rutas);
-  app.use('/v1/circula', authBearer, limiteGeneral, modCircula.publico);
+  // admin antes que la ruta pública: /v1/circulacion/admin usa X-Admin-Key, no el Bearer
+  app.use('/v1/circulacion/admin', authAdmin, circulacion.rutasAdmin);
+  app.use('/v1/circulacion', authBearer, limiteGeneral, circulacion.rutasPublicas);
   app.use('/v1/multas', authBearer, limiteGeneral, modMultas.publico);
   app.use('/v1/consulta-general', authBearer, limiteGeneral, consultaGeneral);
-  app.use('/v1/admin', authAdmin, modCircula.admin);
 
   app.use(rutaNoEncontrada);
   app.use(manejadorErrores);

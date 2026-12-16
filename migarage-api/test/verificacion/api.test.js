@@ -3,7 +3,8 @@ import { test, before, after } from 'node:test';
 import assert from 'node:assert/strict';
 import jwt from 'jsonwebtoken';
 import { crearApp } from '../../src/app.js';
-import { crearRepoMemoria } from '../../src/modulos/circula/repo-memoria.js';
+import { crearRepositorioCirculacionMemoria } from '../../src/contextos/circulacion/infraestructura/persistencia/RepositorioCirculacionMemoria.js';
+import { crearModuloCirculacion } from '../../src/contextos/circulacion/infraestructura/modulo.js';
 import { crearRepoMultasMemoria } from '../../src/modulos/multas/repo-memoria.js';
 import { crearAuthBearer, crearAuthAdmin } from '../../src/comun/auth.js';
 import { RepositorioCalendariosMemoria } from '../../src/contextos/verificacion/infraestructura/persistencia/RepositorioCalendariosMemoria.js';
@@ -18,7 +19,7 @@ before(() => {
     periodos: [{ entidad: 'CMX', anio: 2027, tiposVehiculo: ['particular'], terminaciones: ['5'], estatus: 'programada', inicio: '2027-01-01', fin: '2027-02-28', tipoPrograma: 'semestral', fuente: 'Gaceta (prueba)' }],
   });
   server = crearApp({
-    circula: { repo: crearRepoMemoria() },
+    circulacion: crearModuloCirculacion({ repositorio: crearRepositorioCirculacionMemoria() }),
     multas: { repo: crearRepoMultasMemoria(), fuentes: {} },
     verificacion: { repositorio },
     authBearer: crearAuthBearer({ secreto: SECRETO }),

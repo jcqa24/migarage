@@ -1,4 +1,4 @@
-// Lectura automática del estado de contingencia desde una página pública (CAMe / SEDEMA).
+// Adaptador del puerto FuenteContingencia: lee el estado de contingencia desde una página pública (CAMe / SEDEMA).
 // IMPORTANTE: el parser trabaja sobre el texto de la página y es heurístico. Valídalo con la
 // página real que configures en CONTINGENCIA_URL; si cambia su redacción hay que ajustarlo.
 // Lo registrado manualmente siempre tiene prioridad sobre lo automático.
@@ -37,7 +37,7 @@ export function crearFuenteContingencia({ url = process.env.CONTINGENCIA_URL, fe
   return {
     url,
     async leer() {
-      const r = await fetchImpl(url, { signal: AbortSignal.timeout(timeoutMs), headers: { 'User-Agent': 'circula-api/0.1' } });
+      const r = await fetchImpl(url, { signal: AbortSignal.timeout(timeoutMs), headers: { 'User-Agent': 'migarage-api' } });
       if (!r.ok) throw new Error(`La fuente de contingencias respondió ${r.status}`);
       return interpretarComunicado(await r.text());
     },

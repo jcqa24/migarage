@@ -2,20 +2,24 @@ import { test, before, after } from 'node:test';
 import assert from 'node:assert/strict';
 import jwt from 'jsonwebtoken';
 import { crearApp } from '../../src/app.js';
-import { crearRepoMemoria } from '../../src/modulos/circula/repo-memoria.js';
+import { crearRepositorioCirculacionMemoria } from '../../src/contextos/circulacion/infraestructura/persistencia/RepositorioCirculacionMemoria.js';
+import { crearModuloCirculacion } from '../../src/contextos/circulacion/infraestructura/modulo.js';
 import { crearRepoMultasMemoria } from '../../src/modulos/multas/repo-memoria.js';
 import { crearAuthBearer, crearAuthAdmin } from '../../src/comun/auth.js';
-import { sincronizarContingencia } from '../../src/modulos/circula/contingencias/monitor.js';
 
 const SECRETO = 'secreto-de-prueba';
 const token = jwt.sign({ sub: 'u1' }, SECRETO, { expiresIn: '5m' });
-let server, base, repo, horaActual;
+let server, base, repo, horaActual, lectura;
 
 before(() => {
-  repo = crearRepoMemoria({ vehiculos: [{ placa: 'MAB1235', holograma: '1' }] });
+  repo = crearRepositorioCirculacionMemoria({ vehiculos: [{ placa: 'MAB1235', holograma: '1' }] });
   horaActual = { fecha: '2026-11-30', hora: '09:00' }; // lunes
   const app = crearApp({
-    circula: { repo, reloj: () => horaActual },
+    circulacion: crearModuloCirculacion({
+      repositorio: repo,
+      reloj: () => horaActual,
+      fuenteContingencia: { url: 'x', leer: async () => lectura },
+    }),
     multas: { repo: crearRepoMultasMemoria(), fuentes: {} },
     authBearer: crearAuthBearer({ secreto: SECRETO }),
     authAdmin: crearAuthAdmin(['admin']),
@@ -27,11 +31,11 @@ after(() => server.close());
 
 const AUTH = { Authorization: `Bearer ${token}` };
 const post = (p, body, h = AUTH) =>
-  fetch(base + '/v1/circula' + p, { method: 'POST', headers: { ...h, 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
+  fetch(base + '/v1/circulacion' + p, { method: 'POST', headers: { ...h, 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
 const consulta = (body, h) => post('/consultas', body, h);
 const diasNo = (body) => post('/dias-no-circula', body);
 const admin = (method, p, body) =>
-  fetch(base + '/v1/admin' + p, { method, headers: { 'X-Admin-Key': 'admin', 'Content-Type': 'application/json' }, body: body && JSON.stringify(body) });
+  fetch(base + '/v1/circulacion/admin' + p, { method, headers: { 'X-Admin-Key': 'admin', 'Content-Type': 'application/json' }, body: body && JSON.stringify(body) });
 
 test('requiere bearer token válido', async () => {
   assert.equal((await consulta({ placa: 'MAB1235' }, {})).status, 401);
@@ -39,7 +43,9 @@ test('requiere bearer token válido', async () => {
 });
 
 test('admin requiere X-Admin-Key', async () => {
-  assert.equal((await fetch(base + '/v1/admin/contingencias')).status, 401);
+  assert.equal((await fetch(base + '/v1/circulacion/admin/contingencias')).status, 401);
+  // el Bearer de la app no abre la administración
+  assert.equal((await fetch(base + '/v1/circulacion/admin/contingencias', { headers: AUTH })).status, 401);
 });
 
 test('placa registrada, lunes 09:00: no circula', async () => {
@@ -126,21 +132,51 @@ test('reglas: GET y PUT desde admin, con efecto inmediato', async () => {
 });
 
 test('la sincronización automática no pisa una contingencia manual', async () => {
-  const fuente = { url: 'x', leer: async () => ({ estado: 'activa', fase: '2', paridad: 'par' }) };
+  const sincronizar = async (fecha, hora, l) => {
+    horaActual = { fecha, hora };
+    lectura = l;
+    const r = await admin('POST', '/contingencias/sincronizar');
+    assert.equal(r.status, 200);
+    return r.json();
+  };
+  const activa = { estado: 'activa', fase: '2', paridad: 'par' };
   await repo.guardarContingencia({ fecha: '2026-12-02', fase: '1', restricciones: [{ hologramas: ['2'] }], fuente: 'manual' });
-  await sincronizarContingencia({ fuente, repo, ahora: { fecha: '2026-12-01', hora: '15:00' }, log: {} });
+  assert.equal((await sincronizar('2026-12-01', '15:00', activa)).fecha, '2026-12-02');
   const [c] = await repo.contingenciasEntre('2026-12-02', '2026-12-02');
   assert.equal(c.fuente, 'manual');
 
-  await sincronizarContingencia({ fuente, repo, ahora: { fecha: '2026-12-02', hora: '15:00' }, log: {} });
+  await sincronizar('2026-12-02', '15:00', activa);
   const [c2] = await repo.contingenciasEntre('2026-12-03', '2026-12-03');
   assert.equal(c2.fuente, 'automatica');
   assert.equal(c2.fase, '2');
 
-  const suspendida = { url: 'x', leer: async () => ({ estado: 'suspendida' }) };
-  await sincronizarContingencia({ fuente: suspendida, repo, ahora: { fecha: '2026-12-02', hora: '18:00' }, log: {} });
+  await sincronizar('2026-12-02', '18:00', { estado: 'suspendida' });
   assert.equal((await repo.contingenciasEntre('2026-12-03', '2026-12-03')).length, 0);
   assert.equal((await repo.contingenciasEntre('2026-12-02', '2026-12-02')).length, 1); // manual intacta
+  horaActual = { fecha: '2026-11-30', hora: '09:00' };
+});
+
+test('placa fuera de la regla de 5 a 8 caracteres y errores de administración', async () => {
+  const r1 = await consulta({ placa: 'AB12', holograma: '1' });
+  assert.equal(r1.status, 400);
+  assert.equal((await r1.json()).error.codigo, 'PLACA_INVALIDA');
+  assert.equal((await consulta({ placa: 'ABC123456', holograma: '1' })).status, 400);
+
+  const r2 = await admin('GET', '/vehiculos/NOEX123');
+  assert.equal(r2.status, 404);
+  assert.equal((await r2.json()).error.codigo, 'VEHICULO_NO_ENCONTRADO');
+  assert.equal((await (await admin('DELETE', '/contingencias/2030-01-01')).json()).error.codigo, 'CONTINGENCIA_NO_ENCONTRADA');
+  assert.equal((await (await admin('DELETE', '/suspensiones/2030-01-01')).json()).error.codigo, 'SUSPENSION_NO_ENCONTRADA');
+  const r3 = await admin('PUT', '/reglas', { horario: {} });
+  assert.equal(r3.status, 400);
+  assert.equal((await r3.json()).error.codigo, 'REGLAS_INVALIDAS');
+  assert.equal((await (await admin('POST', '/contingencias', { fecha: '2026-12-01', fase: 3 })).json()).error.codigo, 'FASE_INVALIDA');
+});
+
+test('las rutas anteriores /v1/circula y /v1/admin ya no existen', async () => {
+  const r = await fetch(base + '/v1/circula/consultas', { method: 'POST', headers: { ...AUTH, 'Content-Type': 'application/json' }, body: '{"placa":"MAB1235"}' });
+  assert.equal(r.status, 404);
+  assert.equal((await fetch(base + '/v1/admin/reglas', { headers: { 'X-Admin-Key': 'admin' } })).status, 404);
 });
 
 test('discapacidad en el body exenta', async () => {

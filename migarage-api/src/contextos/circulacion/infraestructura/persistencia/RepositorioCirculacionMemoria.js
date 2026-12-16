@@ -1,7 +1,9 @@
-// Repositorio en memoria: mismo contrato que el de MySQL. Se usa en tests y desarrollo.
-import { REGLAS_DEFAULT } from './reglas.js';
+// Adaptador en memoria del puerto RepositorioCirculacion: mismo contrato que el de MySQL.
+// Se usa en tests y en el modo demo.
+import { REGLAS_DEFAULT } from '../../dominio/reglas.js';
 
-export function crearRepoMemoria({ vehiculos = [], contingencias = [], suspensiones = [], reglas = REGLAS_DEFAULT } = {}) {
+/** @returns {import('../../aplicacion/puertos.js').RepositorioCirculacion} */
+export function crearRepositorioCirculacionMemoria({ vehiculos = [], contingencias = [], suspensiones = [], reglas = REGLAS_DEFAULT } = {}) {
   let R = structuredClone(reglas);
   const V = new Map(vehiculos.map((v) => [v.placa, { discapacidad: false, ...v }]));
   const C = new Map(contingencias.map((c) => [c.fecha, { fuente: 'manual', notas: null, ...c }]));
