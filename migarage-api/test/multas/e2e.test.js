@@ -113,5 +113,5 @@ test('límite de consultas nuevas por usuario', async () => {
 test('sirve la página de prueba en desarrollo', async () => {
   const r = await fetch(base + '/');
   assert.equal(r.status, 200);
-  assert.match(await r.text(), /Consulta de multas CDMX/);
+  assert.match(await r.text(), /Migarage · Consulta vehicular/);
 });
