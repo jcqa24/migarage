@@ -5,7 +5,19 @@ const ESTADOS = {
   ESTADO_NO_SOPORTADO: 400,
   HOLOGRAMA_REQUERIDO: 422,
   SIN_FUENTE: 409, // la operación necesita una fuente externa que no está configurada
-  PERIODO_INVALIDO: 500, // dato mal cargado en el catálogo: es un error nuestro, no de quien consulta
+  SIN_CONSULTAS: 404,
+  // multas: el portal rechazó lo que envió la persona
+  CAPTCHA_INCORRECTO: 422,
+  SESION_EXPIRADA: 422,
+  PLACA_RECHAZADA: 422,
+  // multas: el portal oficial falló o cambió
+  PORTAL_NO_DISPONIBLE: 502,
+  RESPUESTA_NO_RECONOCIDA: 502,
+  FORMULARIO_NO_ENCONTRADO: 502,
+  TIEMPO_AGOTADO: 504,
+  // datos mal cargados en un catálogo o una fuente: es un error nuestro, no de quien consulta
+  PERIODO_INVALIDO: 500,
+  MULTA_INVALIDA: 500,
 };
 
 /** @param {string} codigo */

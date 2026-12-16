@@ -6,7 +6,6 @@ import { readFile } from 'node:fs/promises';
 import { crearAuthBearer, crearAuthAdmin } from './comun/auth.js';
 import { crearLimitador } from './comun/limite.js';
 import { manejadorErrores, rutaNoEncontrada } from './comun/errores.js';
-import { crearModuloMultas } from './modulos/multas/rutas.js';
 import { crearModuloConsultaGeneral } from './modulos/consulta-general/rutas.js';
 import { crearModuloVerificacion } from './contextos/verificacion/infraestructura/modulo.js';
 
@@ -14,7 +13,7 @@ import { crearModuloVerificacion } from './contextos/verificacion/infraestructur
  * @param {object} deps
  * @param {ReturnType<typeof import('./contextos/circulacion/infraestructura/modulo.js').crearModuloCirculacion>} deps.circulacion
  *                                    módulo ya ensamblado (server.js también usa sus casos para el monitor)
- * @param {object} deps.multas        dependencias de crearModuloMultas ({ repo, fuentes, ... })
+ * @param {ReturnType<typeof import('./contextos/multas/infraestructura/modulo.js').crearModuloMultas>} deps.multas  módulo ya ensamblado
  * @param {object} [deps.verificacion] dependencias de crearModuloVerificacion ({ repositorio, anio })
  * @param {Function} [deps.saludBd]   async () => void; lanza si la BD no responde
  * @param {Function} [deps.authBearer] middleware de autenticación de la app
@@ -33,7 +32,7 @@ export function crearApp({
   paginaPrueba = process.env.SERVIR_FRONTEND === 'true' || process.env.NODE_ENV !== 'production',
 }) {
   if (!circulacion?.rutasPublicas) throw new Error('crearApp requiere el módulo de circulación (crearModuloCirculacion).');
-  const modMultas = crearModuloMultas(multas);
+  if (!multas?.rutasPublicas) throw new Error('crearApp requiere el módulo de multas (crearModuloMultas).');
   const consultaGeneral = crearModuloConsultaGeneral();
   const verificacion = crearModuloVerificacion(depsVerificacion);
 
@@ -50,7 +49,7 @@ export function crearApp({
 
   app.get('/salud', async (_req, res) => {
     await saludBd();
-    res.json({ ok: true, circulacion: await circulacion.salud(), multas: await modMultas.salud() });
+    res.json({ ok: true, circulacion: await circulacion.salud(), multas: await multas.salud() });
   });
 
   if (paginaPrueba) {
@@ -71,7 +70,8 @@ export function crearApp({
   // admin antes que la ruta pública: /v1/circulacion/admin usa X-Admin-Key, no el Bearer
   app.use('/v1/circulacion/admin', authAdmin, circulacion.rutasAdmin);
   app.use('/v1/circulacion', authBearer, limiteGeneral, circulacion.rutasPublicas);
-  app.use('/v1/multas', authBearer, limiteGeneral, modMultas.publico);
+  app.use('/v1/multas/admin', authAdmin, multas.rutasAdmin);
+  app.use('/v1/multas', authBearer, limiteGeneral, multas.rutasPublicas);
   app.use('/v1/consulta-general', authBearer, limiteGeneral, consultaGeneral);
 
   app.use(rutaNoEncontrada);

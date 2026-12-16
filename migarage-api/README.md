@@ -3,7 +3,7 @@
 API de la app Migarage. Un solo servicio, con consultas limitadas por ahora a Ciudad de México:
 
 - **circulación**: dice si un vehículo circula en CDMX (Hoy No Circula, contingencias Fase I/II, horario 05:00–22:00, zona `America/Mexico_City`).
-- **multas**: consulta infracciones de CDMX en el portal de la SAF (con CAPTCHA que teclea el usuario).
+- **multas**: consulta infracciones de CDMX en el portal de la SAF (con CAPTCHA que teclea el usuario) y de Morelos en el registro estatal importado desde su CSV oficial.
 - **consulta general**: agrega circulación, días restringidos, multas CDMX y calendario de verificación 2027 en una sola respuesta.
 - **verificación**: sirve el calendario 2027 de CDMX desde el mismo servidor.
 
@@ -54,6 +54,7 @@ Va detrás de nginx con HTTPS. Usa `proxy_read_timeout 60s`, porque el portal de
 | Rutas | Mecanismo |
 |---|---|
 | `/v1/circulacion/...`, `/v1/multas/...`, `/v1/verificacion/...` | `Authorization: Bearer <JWT del backend de la app>` (HS256 con `JWT_SECRET` o RS256/ES256 con `JWT_PUBLIC_KEY`) |
+| `/v1/multas/admin/...` | `X-Admin-Key` (importación del registro de Morelos) |
 | `/v1/consulta-general/...` | El mismo JWT; se reenvía a circulación/multas y se valida aquí antes de consultar calendario. |
 | `/v1/circulacion/admin/...` | `X-Admin-Key: <una de ADMIN_API_KEYS>` |
 | `/salud` | pública |
@@ -100,11 +101,14 @@ Errores: `PLACA_REQUERIDA` / `PLACA_INVALIDA` / `HOLOGRAMA_INVALIDO` / `FECHA_IN
 ### 1) `POST /v1/multas/consultas`
 
 ```json
-{ "placa": "ABC-1234", "estado": "cdmx", "forzar": false }
+{ "placa": "ABC-1234", "estado": "CMX", "forzar": false }
 ```
+
+`estado` es la clave ISO (`CMX`, `MOR`); también acepta `cdmx` o el nombre (`morelos`). Por defecto `CMX`.
 
 - `202`: `{ "estatus": "requiere_captcha", "consulta_id": "uuid", "captcha": { "mime", "base64", "data_uri" }, "expira_en_segundos": 240 }`
 - `200`: resultado guardado de hace menos de 30 min (`desde_cache: true`). Con `"forzar": true` se ignora la caché.
+- Con `MOR` la respuesta es siempre `200` sin CAPTCHA: se busca en el registro importado.
 
 ### 2) `POST /v1/multas/consultas/{consulta_id}/captcha`
 
@@ -116,17 +120,53 @@ Errores: `PLACA_REQUERIDA` / `PLACA_INVALIDA` / `HOLOGRAMA_INVALIDO` / `FECHA_IN
 - `422 CAPTCHA_INCORRECTO`: trae un CAPTCHA nuevo para el mismo `consulta_id` (hasta 3 reintentos).
 - Solo el usuario que inició la consulta puede continuarla. Para cualquier otro, la respuesta es `404`.
 
-### `GET /v1/multas/{placa}?estado=cdmx`
+### Forma del resultado (todas las fuentes)
 
-Último resultado guardado, sin pedir CAPTCHA. Si nunca se ha consultado esa placa, responde `404 SIN_CONSULTAS`.
+```json
+{
+  "estatus": "completada", "desde_cache": false,
+  "estado": "MOR", "placa": "ABC123", "fuente": "Sistema estatal de infracciones de Morelos", "consultado_en": "2026-12-16T22:23:31.664Z",
+  "cobertura": "completa", "mensaje_cobertura": null,
+  "total_multas": 1, "monto_total": 250,
+  "multas": [{ "folio", "fecha", "motivo", "monto", "monto_numero", "estatus", "autoridad", "autoridad_tipo", "municipio" }]
+}
+```
+
+`cobertura` dice si se puede confiar en que se ven todas las multas: `completa`, `parcial` o `no_disponible`. **Si no es `completa`, un resultado sin multas no significa que la placa no tenga multas**; `mensaje_cobertura` lo explica. CDMX agrega sus campos propios (`infracciones`, `sanciones_ambientales`, `tenencia`, `tarjeta_circulacion`…) y Morelos agrega `ultima_sincronizacion`.
+
+### `GET /v1/multas/estados`
+
+Estados con consulta de multas y su tipo de fuente: `interactiva` (portal con CAPTCHA) o `registro` (datos importados).
+
+### `GET /v1/multas/{placa}?estado=CMX`
+
+Sin pedir CAPTCHA. Con CDMX devuelve el último resultado guardado (`404 SIN_CONSULTAS` si nunca se consultó); con Morelos consulta el registro al momento.
+
+### `POST /v1/multas/admin/importaciones?estado=MOR` (`X-Admin-Key`)
+
+Carga el registro oficial de Morelos. El cuerpo es el CSV tal cual, con `Content-Type: text/csv` (máximo `MULTAS_CSV_MAX`, 10 MB por defecto):
+
+```bash
+curl -X POST "https://.../v1/multas/admin/importaciones?estado=MOR" \
+  -H "X-Admin-Key: ..." -H "Content-Type: text/csv" --data-binary @infracciones.csv
+```
+
+Encabezados: `external_id`, `folio`, `plate`, `description`, `amount_mxn`, `occurred_at`, `status`, `issuing_authority_type`, `issuing_authority_name`, `municipality` (o sus equivalentes en español: `id_externo`, `placa`, `motivo`, `monto`, `fecha`, `estatus`, `autoridad_tipo`, `autoridad`, `municipio`). Cada fila necesita placa válida, motivo y `external_id` o `folio` para no duplicarse entre importaciones.
+
+Respuesta `201`: `{ importacion_id, estado, estatus, estado_fuente, leidas, insertadas, rechazadas, errores: [{ fila, codigo, mensaje }] }`.
+
+- Sin filas rechazadas: `estatus: "exito"` y la fuente queda `disponible` (**cobertura completa**). Importa solo el padrón completo: un archivo parcial importado sin errores haría que la API afirme "sin multas".
+- Con rechazos: `parcial`, y la cobertura queda `parcial`.
+- Si no se guardó ninguna fila: `fallida`, y la fuente conserva su estado anterior.
+- Las filas se insertan o actualizan por `external_id`; una importación no borra multas que ya no vengan en el archivo.
 
 ### Consulta desde la página integrada
 
-La consulta general y el formulario están limitados a Ciudad de México (`CMX`). Las consultas de multas usan el portal de la SAF y pueden requerir que la persona resuelva su CAPTCHA. Los demás estados no se consultan por ahora.
+La consulta general y el formulario están limitados a Ciudad de México (`CMX`). Las consultas de multas usan el portal de la SAF y pueden requerir que la persona resuelva su CAPTCHA.
 
 En Flutter: `Image.memory(base64Decode(r['captcha']['base64']))`. Usa un timeout HTTP de unos 30 s en el paso 2.
 
-Errores: `PLACA_INVALIDA` 400 · `ESTADO_NO_SOPORTADO` 400 · `CONSULTA_NO_ENCONTRADA` / `SIN_CONSULTAS` 404 · `CAPTCHA_INCORRECTO` / `SESION_EXPIRADA` / `PLACA_RECHAZADA` 422 · `DEMASIADAS_PETICIONES` 429 · `PORTAL_NO_DISPONIBLE` / `RESPUESTA_NO_RECONOCIDA` 502 · `SERVICIO_OCUPADO` 503 · `TIEMPO_AGOTADO` 504.
+Errores: `PLACA_INVALIDA` / `ESTADO_INVALIDO` / `ESTADO_NO_SOPORTADO` / `CAPTCHA_REQUERIDO` 400 · importación: `CSV_REQUERIDO` / `CSV_INVALIDO` / `IMPORTACION_NO_SOPORTADA` 400 · `CONSULTA_NO_ENCONTRADA` / `SIN_CONSULTAS` 404 · `CAPTCHA_INCORRECTO` / `SESION_EXPIRADA` / `PLACA_RECHAZADA` 422 · `DEMASIADAS_PETICIONES` 429 · `PORTAL_NO_DISPONIBLE` / `RESPUESTA_NO_RECONOCIDA` 502 · `SERVICIO_OCUPADO` 503 · `TIEMPO_AGOTADO` 504.
 
 ## Verificación
 
@@ -210,14 +250,14 @@ src/
   comun/     auth, errores, placa, límites, ttl-store        (en migración)
   db/        pool compartido y migraciones
     circulacion/        Hoy No Circula, contingencias, suspensiones y reglas (con monitor de contingencias)
-  modulos/multas/   rutas, repos, fuentes/cdmx.js, lib/              (en migración)
+    multas/             portal SAF CDMX (CAPTCHA) y registro importado de Morelos
   modulos/consulta-general/                                         (en migración)
 BD/Juan/     migraciones AAAA_MM_DD_<nombre>_up.sql / _down.sql
 test/        arquitectura, compartido/, verificacion/, circulacion/, multas/ (con portal simulado), consulta-vehicular/
 public/      página web servida por la API cuando SERVIR_FRONTEND=true
 ```
 
-Para agregar otro estado en multas, crea un módulo en `src/modulos/multas/fuentes/` con `iniciar()` y `consultar()` y regístralo en `fuentes`.
+Para agregar otro estado en multas, implementa el puerto `FuenteInteractiva` (portal en vivo) o usa `crearFuenteRegistro` (datos importados) y regístralo con su clave ISO en `src/contextos/multas/infraestructura/modulo.js`. Los contratos están en `src/contextos/multas/aplicacion/puertos.js`.
 
 ## Migraciones
 
@@ -235,6 +275,6 @@ DB_USER=root DB_TEST_NAME=migarage_test npm test    # además, integración con 
 
 ## Pendiente antes de ampliar cobertura
 
-1. **Calibrar el parser de multas con HTML real** (con y sin multas). Arranca con `DEBUG_HTML_DIR=./muestras` y ajusta `MAPA` / `interpretar()` en `src/modulos/multas/fuentes/cdmx.js`.
+1. **Calibrar el parser de multas con HTML real** (con y sin multas). Arranca con `DEBUG_HTML_DIR=./muestras` y ajusta `MAPA` / `interpretar()` en `src/contextos/multas/infraestructura/externos/cdmx/FuenteCdmx.js`.
 2. **Validar las reglas de contingencia** contra el programa vigente de la CAMe.
 3. **Monitoreo:** alerta si sube la tasa de `RESPUESTA_NO_RECONOCIDA` (indica que el portal cambió).

@@ -3,10 +3,11 @@ import assert from 'node:assert/strict';
 import jwt from 'jsonwebtoken';
 import { crearMockPortal } from './mock-portal.js';
 import { crearApp } from '../../src/app.js';
-import { crearFuenteCdmx } from '../../src/modulos/multas/fuentes/cdmx.js';
+import { crearFuenteCdmx } from '../../src/contextos/multas/infraestructura/externos/cdmx/FuenteCdmx.js';
 import { crearRepositorioCirculacionMemoria } from '../../src/contextos/circulacion/infraestructura/persistencia/RepositorioCirculacionMemoria.js';
 import { crearModuloCirculacion } from '../../src/contextos/circulacion/infraestructura/modulo.js';
-import { crearRepoMultasMemoria } from '../../src/modulos/multas/repo-memoria.js';
+import { crearRepositorioConsultasMemoria } from '../../src/contextos/multas/infraestructura/persistencia/RepositorioConsultasMemoria.js';
+import { moduloMultasDePrueba } from '../apoyo/modulos.js';
 import { crearAuthBearer, crearAuthAdmin } from '../../src/comun/auth.js';
 
 const SECRETO = 'secreto-de-prueba';
@@ -23,10 +24,10 @@ before(async () => {
     },
   }).listen(0);
   const pp = portal.address().port;
-  repoMultas = crearRepoMultasMemoria();
+  repoMultas = crearRepositorioConsultasMemoria();
   api = crearApp({
     circulacion: crearModuloCirculacion({ repositorio: crearRepositorioCirculacionMemoria() }),
-    multas: { repo: repoMultas, fuentes: { cdmx: crearFuenteCdmx({ baseUrl: `http://127.0.0.1:${pp}` }) }, consultasPorMinuto: 6 },
+    multas: moduloMultasDePrueba({ repositorioConsultas: repoMultas, fuentes: { CMX: crearFuenteCdmx({ baseUrl: `http://127.0.0.1:${pp}` }) }, consultasPorMinuto: 6 }),
     authBearer: crearAuthBearer({ secreto: SECRETO }),
     authAdmin: crearAuthAdmin(['admin']),
     paginaPrueba: true,
@@ -74,6 +75,9 @@ test('flujo completo con multas, captcha incorrecto, dueño de la consulta y cac
   assert.equal(ok.status, 200);
   const j = await ok.json();
   assert.equal(j.placa, 'ABC1234');
+  assert.equal(j.estado, 'CMX');
+  assert.equal(j.cobertura, 'completa');
+  assert.equal(j.mensaje_cobertura, null);
   assert.equal(j.total_multas, 2);
   assert.equal(j.monto_total, 3394.2);
   assert.equal(j.multas[0].folio, '03123456');

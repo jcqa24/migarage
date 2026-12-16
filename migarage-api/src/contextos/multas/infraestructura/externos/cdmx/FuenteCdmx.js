@@ -1,4 +1,4 @@
-// Fuente: Secretaría de Administración y Finanzas CDMX - Consulta de adeudos (infracciones)
+// Adaptador del puerto FuenteInteractiva: Secretaría de Administración y Finanzas CDMX - Consulta de adeudos (infracciones)
 // https://data.finanzas.cdmx.gob.mx/consulta_adeudos
 //
 // El portal es Laravel: requiere cookie de sesión + _token CSRF + CAPTCHA de imagen
@@ -6,8 +6,9 @@
 //   1) iniciar(): abre sesión, lee el formulario y descarga el CAPTCHA.
 //   2) consultar(): envía placa + texto del CAPTCHA con la MISMA sesión y parsea la tabla.
 
-import { CookieJar } from '../lib/cookies.js';
-import { forms, metaCsrf, tablas, texto } from '../lib/html.js';
+import { ErrorDominio } from '../../../../../compartido/dominio/ErrorDominio.js';
+import { CookieJar } from './cookies.js';
+import { forms, metaCsrf, tablas, texto } from './html.js';
 
 const UA = 'Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0 Safari/537.36';
 
@@ -15,12 +16,18 @@ export function crearFuenteCdmx({ baseUrl = 'https://data.finanzas.cdmx.gob.mx',
   const urlConsulta = new URL(ruta, baseUrl).toString();
 
   async function pedir(jar, url, opts = {}) {
-    const r = await fetch(url, {
-      ...opts,
-      redirect: 'manual',
-      signal: AbortSignal.timeout(timeoutMs),
-      headers: { 'User-Agent': UA, 'Accept-Language': 'es-MX,es;q=0.9', Cookie: jar.header(), ...(opts.headers || {}) },
-    });
+    let r;
+    try {
+      r = await fetch(url, {
+        ...opts,
+        redirect: 'manual',
+        signal: AbortSignal.timeout(timeoutMs),
+        headers: { 'User-Agent': UA, 'Accept-Language': 'es-MX,es;q=0.9', Cookie: jar.header(), ...(opts.headers || {}) },
+      });
+    } catch (e) {
+      if (e?.name === 'TimeoutError') throw new ErrorDominio('TIEMPO_AGOTADO', 'El portal oficial no respondió a tiempo.');
+      throw fallo('PORTAL_NO_DISPONIBLE', 'No fue posible conectar con el portal oficial.', { causa: e?.message });
+    }
     jar.absorb(r);
     // Seguimos redirecciones a mano para no perder cookies (Laravel redirige tras POST con errores)
     if (r.status >= 300 && r.status < 400 && r.headers.get('location')) {
@@ -32,7 +39,7 @@ export function crearFuenteCdmx({ baseUrl = 'https://data.finanzas.cdmx.gob.mx',
   function localizarFormulario(html) {
     const fs = forms(html);
     const f = fs.find((x) => x.inputs.some((i) => /placa/i.test(i.name))) || fs.find((x) => x.inputs.some((i) => /captcha/i.test(i.name)));
-    if (!f) throw new ErrorFuente('FORMULARIO_NO_ENCONTRADO', 'No se encontró el formulario de placa; el portal pudo haber cambiado.');
+    if (!f) throw fallo('FORMULARIO_NO_ENCONTRADO', 'No se encontró el formulario de placa; el portal pudo haber cambiado.');
     const campoPlaca = f.inputs.find((i) => /placa/i.test(i.name))?.name;
     const campoCaptcha = f.inputs.find((i) => /captcha/i.test(i.name))?.name;
     const captchaSrc = f.imgs.find((s) => /captcha/i.test(s)) || html.match(/<img[^>]+src=["']([^"']*captcha[^"']*)["']/i)?.[1];
@@ -40,13 +47,13 @@ export function crearFuenteCdmx({ baseUrl = 'https://data.finanzas.cdmx.gob.mx',
   }
 
   return {
-    id: 'cdmx',
+    tipo: /** @type {const} */ ('interactiva'),
     nombre: 'SAF CDMX - Consulta de adeudos',
 
     async iniciar() {
       const jar = new CookieJar();
       const r = await pedir(jar, urlConsulta);
-      if (!r.ok) throw new ErrorFuente('PORTAL_NO_DISPONIBLE', `El portal respondió HTTP ${r.status}`);
+      if (!r.ok) throw fallo('PORTAL_NO_DISPONIBLE', `El portal respondió HTTP ${r.status}`);
       const html = await r.text();
       const form = localizarFormulario(html);
       const csrf = metaCsrf(html) || form.inputs.find((i) => i.name === '_token')?.value;
@@ -59,7 +66,7 @@ export function crearFuenteCdmx({ baseUrl = 'https://data.finanzas.cdmx.gob.mx',
       }
 
       return {
-        estado: { jar, csrf, form, urlConsulta },
+        sesion: { jar, csrf, form, urlConsulta },
         captcha, // null si el portal dejó de pedir CAPTCHA
       };
     },
@@ -67,8 +74,8 @@ export function crearFuenteCdmx({ baseUrl = 'https://data.finanzas.cdmx.gob.mx',
     // El formulario NO se envía de forma normal: consulta_adeudos.js hace un AJAX
     // POST {base}/consulta_adeudos/obtenAdeudos (placa, captcha_code) con header X-CSRF-TOKEN
     // y recibe JSON: { status: 'valido', html: '...', tenencia_code, fotocivicas_verifica, sin_derecho }
-    async consultar(estado, placa, textoCaptcha) {
-      const { jar, csrf, urlConsulta: ref } = estado;
+    async consultar(sesion, placa, textoCaptcha) {
+      const { jar, csrf, urlConsulta: ref } = sesion;
       const datos = new URLSearchParams({ placa, captcha_code: textoCaptcha ?? '' });
       const r = await pedir(jar, new URL(rutaAjax, ref).toString(), {
         method: 'POST',
@@ -84,33 +91,38 @@ export function crearFuenteCdmx({ baseUrl = 'https://data.finanzas.cdmx.gob.mx',
       });
       const cuerpo = await r.text();
       await guardarMuestra(cuerpo, placa, r.status);
-      if (r.status === 419) throw new ErrorFuente('SESION_EXPIRADA', 'La sesión del portal expiró (419). Inicia una nueva consulta.');
+      if (r.status === 419) throw fallo('SESION_EXPIRADA', 'La sesión del portal expiró (419). Inicia una nueva consulta.');
 
       let json;
       try {
         json = JSON.parse(cuerpo);
       } catch {
-        throw new ErrorFuente(r.ok ? 'RESPUESTA_NO_RECONOCIDA' : 'PORTAL_NO_DISPONIBLE', `El portal respondió HTTP ${r.status} sin JSON.`, { muestra: texto(cuerpo).slice(0, 300) });
+        throw fallo(r.ok ? 'RESPUESTA_NO_RECONOCIDA' : 'PORTAL_NO_DISPONIBLE', `El portal respondió HTTP ${r.status} sin JSON.`, { muestra: texto(cuerpo).slice(0, 300) });
       }
 
       // Errores de validación de Laravel (422): { message, errors: { captcha_code: [...], placa: [...] } }
       if (json.errors) {
         const msgs = Object.entries(json.errors).flatMap(([campo, v]) => [].concat(v).map((m) => ({ campo, m })));
-        if (msgs.some((x) => /captcha/i.test(x.campo) || /captcha/i.test(x.m))) throw new ErrorFuente('CAPTCHA_INCORRECTO', 'El texto del CAPTCHA no coincide.');
-        throw new ErrorFuente('PLACA_RECHAZADA', msgs.map((x) => x.m).join(' ') || 'El portal rechazó la consulta.');
+        if (msgs.some((x) => /captcha/i.test(x.campo) || /captcha/i.test(x.m))) throw fallo('CAPTCHA_INCORRECTO', 'El texto del CAPTCHA no coincide.');
+        throw fallo('PLACA_RECHAZADA', msgs.map((x) => x.m).join(' ') || 'El portal rechazó la consulta.');
       }
-      if (!r.ok) throw new ErrorFuente('PORTAL_NO_DISPONIBLE', `El portal respondió HTTP ${r.status}`);
+      if (!r.ok) throw fallo('PORTAL_NO_DISPONIBLE', `El portal respondió HTTP ${r.status}`);
       if (json.status !== 'valido') {
-        throw new ErrorFuente('RESPUESTA_NO_RECONOCIDA', json.msg || `Estatus del portal: ${json.status ?? 'vacío'}`, { muestra: cuerpo.slice(0, 300) });
+        throw fallo('RESPUESTA_NO_RECONOCIDA', json.msg || `Estatus del portal: ${json.status ?? 'vacío'}`, { muestra: cuerpo.slice(0, 300) });
       }
 
-      const res = interpretar(json.html || '', placa);
+      const { multas, total_multas, monto_total, placa: _placa, ...extras } = interpretar(json.html || '', placa);
       return {
-        ...res,
-        tenencia: res.tenencia_detalle.estado, // sin_adeudos | no_localizada | con_adeudos | desconocido
-        tenencia_codigo_portal: json.tenencia_code ?? null, // p. ej. 'sin_adeudos', 'consulta_pagos_class_010'
-        fotocivicas_verifica: json.fotocivicas_verifica ?? null,
-        sin_derecho: json.sin_derecho ?? null,
+        multas: multas.map(aDatosMulta),
+        totalMultas: total_multas,
+        montoTotal: monto_total,
+        adicionales: {
+          ...extras,
+          tenencia: extras.tenencia_detalle.estado, // sin_adeudos | no_localizada | con_adeudos | desconocido
+          tenencia_codigo_portal: json.tenencia_code ?? null, // p. ej. 'sin_adeudos', 'consulta_pagos_class_010'
+          fotocivicas_verifica: json.fotocivicas_verifica ?? null,
+          sin_derecho: json.sin_derecho ?? null,
+        },
       };
     },
   };
@@ -192,7 +204,7 @@ export function interpretar(html, placa) {
   const sancTotal = varJs(html, 'total_sanciones');
 
   if (infrNoPag === null && sancNoPag === null && !SEC_INFRACCIONES.test(html)) {
-    throw new ErrorFuente('RESPUESTA_NO_RECONOCIDA', 'No se encontraron las secciones de infracciones en la respuesta.', { muestra: texto(html).slice(0, 500) });
+    throw fallo('RESPUESTA_NO_RECONOCIDA', 'No se encontraron las secciones de infracciones en la respuesta.', { muestra: texto(html).slice(0, 500) });
   }
 
   const secInfr = cortar(html, SEC_INFRACCIONES, SEC_SANCIONES);
@@ -236,10 +248,18 @@ export function interpretar(html, placa) {
   };
 }
 
-export class ErrorFuente extends Error {
-  constructor(codigo, mensaje, extra = {}) {
-    super(mensaje);
-    this.codigo = codigo;
-    this.extra = extra;
-  }
+// Error de la fuente: el detalle técnico (muestra del HTML) va a la bitácora, nunca a la respuesta.
+function fallo(codigo, mensaje, extra = undefined) {
+  if (extra && /^(PORTAL_NO_DISPONIBLE|RESPUESTA_NO_RECONOCIDA|FORMULARIO_NO_ENCONTRADO)$/.test(codigo)) console.error(`[multas:cdmx] ${codigo}: ${mensaje}`, extra);
+  return new ErrorDominio(codigo, mensaje);
+}
+
+// Fila normalizada del portal -> DatosMulta del dominio. Lo que no es común queda en "adicionales".
+function aDatosMulta({ folio, fecha, motivo, monto, monto_numero, estatus, autoridad, ...resto }) {
+  return {
+    folio: folio ?? null, fecha: fecha ?? null, motivo: motivo ?? null,
+    montoTexto: monto ?? null, montoNumero: monto_numero ?? null,
+    estatus: estatus ?? null, autoridad: autoridad ?? null,
+    adicionales: resto,
+  };
 }

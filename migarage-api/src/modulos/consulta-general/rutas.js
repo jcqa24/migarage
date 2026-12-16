@@ -78,7 +78,7 @@ export function crearModuloConsultaGeneral({
       : { estado: 'sin_fuente', mensaje: 'No hay una API independiente de tenencias; se muestra solo si el servicio de multas incluye el dato.' };
     const servicios = { circulacion, dias_no_circula: dias, multas, verificacion, tenencia };
     const multasCompletas = multas.estado === 'consultado'
-      && (!multas.datos?.coverage || multas.datos.coverage === 'complete');
+      && multas.datos?.cobertura === 'completa';
     const fallos = [circulacion, dias, verificacion].filter(x => x.estado === 'no_disponible').length
       + (multasCompletas ? 0 : 1);
     res.status(fallos === 4 ? 503 : 200).json({ placa, consultado_en: new Date().toISOString(), estado_general: fallos === 0 ? 'completo' : fallos === 4 ? 'no_disponible' : 'parcial', servicios });

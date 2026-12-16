@@ -13,7 +13,7 @@ Cada carpeta es un contexto de negocio con tres capas:
 |---|---|
 | `verificacion/` | Calendario de verificación vehicular |
 | `circulacion/` | Hoy No Circula, contingencias, suspensiones y reglas |
-| `infracciones/` | Multas por estado (CDMX portal SAF, Morelos CSV) |
+| `multas/` | Multas por estado (CDMX portal SAF, Morelos registro importado de CSV) |
 | `consulta-vehicular/` | Orquesta los demás contextos en una sola consulta |
 
 Lo común a todos (`Placa`, `Holograma`, `EntidadFederativa`, `ErrorDominio`) vive en `../compartido/dominio/`.

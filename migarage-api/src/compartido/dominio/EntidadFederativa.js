@@ -12,8 +12,15 @@ const CATALOGO = Object.freeze({
   TLA: 'Tlaxcala', VER: 'Veracruz', YUC: 'Yucatán', ZAC: 'Zacatecas',
 });
 
-// Nombres comunes que la app o versiones anteriores de la API ya enviaban.
-const ALIAS = Object.freeze({ CDMX: 'CMX', EDOMEX: 'MEX' });
+/** @param {string} s */
+const simplificar = (s) => s.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toUpperCase().replace(/[^A-Z]/g, '');
+
+// Alias que la app o versiones anteriores de la API ya enviaban, más el nombre de cada entidad
+// sin acentos ni espacios ("oaxaca", "Estado de México", "nuevo leon").
+const ALIAS = Object.freeze({
+  CDMX: 'CMX', EDOMEX: 'MEX', MEXICO: 'MEX',
+  ...Object.fromEntries(Object.entries(CATALOGO).map(([clave, nombre]) => [simplificar(nombre), clave])),
+});
 
 // Objeto de valor: entidad federativa identificada por su clave ISO de 3 letras.
 // Que una entidad exista no significa que un contexto la soporte: eso lo decide cada contexto.
@@ -36,7 +43,7 @@ export class EntidadFederativa {
   static crear(texto) {
     const t = String(texto ?? '').trim().toUpperCase();
     if (!t) throw new ErrorDominio('ESTADO_REQUERIDO', 'Envía la clave del estado, p. ej. "CMX".');
-    const clave = ALIAS[/** @type {keyof typeof ALIAS} */ (t)] ?? t;
+    const clave = Object.hasOwn(CATALOGO, t) ? t : ALIAS[/** @type {keyof typeof ALIAS} */ (simplificar(t))] ?? t;
     if (!Object.hasOwn(CATALOGO, clave)) throw new ErrorDominio('ESTADO_INVALIDO', `"${texto}" no es una clave de estado válida.`);
     return new EntidadFederativa(clave);
   }

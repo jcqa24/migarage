@@ -1,11 +1,12 @@
-// Repositorio MySQL / MariaDB del módulo multas. Tablas: multas_consultas y multas_detalle.
+// Adaptador MySQL / MariaDB del puerto RepositorioConsultas. Tablas: multas_consultas y multas_detalle.
 // El resultado completo se guarda en JSON (el formato del portal aún se está calibrando);
 // el detalle por folio queda en su propia tabla para poder detectar multas nuevas.
 
 const aIso = (s) => (s.includes('T') ? s : `${s.replace(' ', 'T')}Z`); // DATETIME UTC -> ISO
 const json = (x) => (typeof x === 'string' ? JSON.parse(x) : x); // MariaDB entrega JSON como texto
 
-export function crearRepoMultasMysql({ pool }) {
+/** @returns {import("../../aplicacion/puertos.js").RepositorioConsultas} */
+export function crearRepositorioConsultasMysql({ pool }) {
   return {
     async guardar(res, usuario) {
       const cx = await pool.getConnection();

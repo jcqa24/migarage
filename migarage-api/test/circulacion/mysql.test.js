@@ -4,7 +4,8 @@ import { test, before, after } from 'node:test';
 import assert from 'node:assert/strict';
 import { crearPool } from '../../src/db/pool.js';
 import { crearRepositorioCirculacionMysql } from '../../src/contextos/circulacion/infraestructura/persistencia/RepositorioCirculacionMysql.js';
-import { crearRepoMultasMysql } from '../../src/modulos/multas/repo-mysql.js';
+import { crearRepositorioConsultasMysql } from '../../src/contextos/multas/infraestructura/persistencia/RepositorioConsultasMysql.js';
+import { crearRegistroMultasMysql } from '../../src/contextos/multas/infraestructura/persistencia/RegistroMultasMysql.js';
 import { REGLAS_DEFAULT } from '../../src/contextos/circulacion/dominio/reglas.js';
 import { listarMigraciones, aplicar } from '../../src/db/migrar.js';
 
@@ -58,17 +59,38 @@ test('reglas: el seed SQL coincide con REGLAS_DEFAULT y guardarReglas hace round
 });
 
 test('repositorio MySQL de multas', { skip: !activo && 'define DB_TEST_NAME para correrlo' }, async () => {
-  const multas = crearRepoMultasMysql({ pool });
-  assert.equal(await multas.ultima('cdmx', 'ABC1234'), null);
+  const multas = crearRepositorioConsultasMysql({ pool });
+  assert.equal(await multas.ultima('CMX', 'ABC1234'), null);
   const res = {
-    estado: 'cdmx', placa: 'ABC1234', fuente: 'prueba', consultado_en: '2026-12-07T15:00:00.123Z', total_multas: 1, monto_total: 2262.8,
+    estado: 'CMX', placa: 'ABC1234', fuente: 'prueba', consultado_en: '2026-12-07T15:00:00.123Z', total_multas: 1, monto_total: 2262.8,
     multas: [{ folio: '03123456', fecha: '12/09/2026', motivo: 'Estacionarse', monto: '$2,262.80', monto_numero: 2262.8, estatus: 'NO PAGADA' }],
   };
   await multas.guardar(res, 'u:1');
   await multas.guardar({ ...res, consultado_en: '2026-12-07T16:00:00.000Z', total_multas: 0, monto_total: 0, multas: [] }, 'u:1');
-  const u = await multas.ultima('cdmx', 'ABC1234');
+  const u = await multas.ultima('CMX', 'ABC1234');
   assert.equal(u.consultado_en, '2026-12-07T16:00:00.000Z');
   assert.equal(u.total_multas, 0);
   const [[d]] = await pool.query('SELECT COUNT(*) n FROM multas_detalle');
   assert.equal(Number(d.n), 1);
+});
+
+test('registro MySQL de multas (Morelos): importación, upsert y estado de la fuente', { skip: !activo && 'define DB_TEST_NAME para correrlo' }, async () => {
+  const registro = crearRegistroMultasMysql({ pool });
+  assert.equal((await registro.estadoFuente('MOR')).estado, 'sin_configurar');
+  const id = await registro.iniciarImportacion('MOR');
+  const fila = {
+    idExterno: 'MOR-1', placa: 'ABC1234', folio: 'F1', motivo: 'Exceso de velocidad', montoNumero: 250.5, fecha: '2026-01-15 10:30:00',
+    estatus: 'pendiente', autoridadTipo: 'municipal', autoridad: 'Tránsito Cuernavaca', municipio: 'Cuernavaca',
+  };
+  await registro.guardarMulta('MOR', fila);
+  await registro.guardarMulta('MOR', { ...fila, estatus: 'pagada' }); // mismo idExterno: actualiza
+  await registro.terminarImportacion(id, { estatus: 'exito', leidas: 2, insertadas: 2, rechazadas: 0, errores: [] });
+  await registro.actualizarEstadoFuente('MOR', 'disponible', new Date('2026-12-16T12:00:00Z'));
+  const multas = await registro.buscarPorPlaca('MOR', 'ABC1234');
+  assert.equal(multas.length, 1);
+  assert.equal(multas[0].estatus, 'pagada');
+  assert.equal(multas[0].montoNumero, 250.5);
+  const f = await registro.estadoFuente('MOR');
+  assert.equal(f.estado, 'disponible');
+  assert.equal(f.ultimaSincronizacion, '2026-12-16T12:00:00Z');
 });

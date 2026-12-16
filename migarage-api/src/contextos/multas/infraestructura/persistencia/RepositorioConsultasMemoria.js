@@ -1,5 +1,6 @@
-// Repositorio en memoria del módulo multas: mismo contrato que el de MySQL. Tests y desarrollo.
-export function crearRepoMultasMemoria() {
+// Adaptador en memoria del puerto RepositorioConsultas: mismo contrato que el de MySQL. Tests y demo.
+/** @returns {import("../../aplicacion/puertos.js").RepositorioConsultas & { historial: object[] }} */
+export function crearRepositorioConsultasMemoria() {
   const ultimas = new Map();
   const historial = [];
   return {

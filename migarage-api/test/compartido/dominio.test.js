@@ -53,6 +53,10 @@ test('EntidadFederativa: claves ISO, alias y catálogo de 32', () => {
   assert.ok(EntidadFederativa.crear('cdmx').equals(EntidadFederativa.crear('CMX')));
   assert.deepEqual(JSON.parse(JSON.stringify(EntidadFederativa.crear('MOR'))), { clave: 'MOR', nombre: 'Morelos' });
   assert.equal(EntidadFederativa.todas().length, 32);
+  assert.equal(EntidadFederativa.crear('oaxaca').clave, 'OAX');
+  assert.equal(EntidadFederativa.crear('Estado de México').clave, 'MEX');
+  assert.equal(EntidadFederativa.crear('nuevo leon').clave, 'NLE');
+  assert.equal(EntidadFederativa.crear('Ciudad de México').clave, 'CMX');
   fallaCon(() => EntidadFederativa.crear(''), 'ESTADO_REQUERIDO');
   fallaCon(() => EntidadFederativa.crear('XYZ'), 'ESTADO_INVALIDO');
   fallaCon(() => EntidadFederativa.crear('toString'), 'ESTADO_INVALIDO');

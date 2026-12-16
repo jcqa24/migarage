@@ -7,10 +7,10 @@ import http from 'node:http';
 import jwt from 'jsonwebtoken';
 import { crearMockPortal } from '../multas/mock-portal.js';
 import { crearApp } from '../../src/app.js';
-import { crearFuenteCdmx } from '../../src/modulos/multas/fuentes/cdmx.js';
+import { crearFuenteCdmx } from '../../src/contextos/multas/infraestructura/externos/cdmx/FuenteCdmx.js';
 import { crearRepositorioCirculacionMemoria } from '../../src/contextos/circulacion/infraestructura/persistencia/RepositorioCirculacionMemoria.js';
 import { crearModuloCirculacion } from '../../src/contextos/circulacion/infraestructura/modulo.js';
-import { crearRepoMultasMemoria } from '../../src/modulos/multas/repo-memoria.js';
+import { moduloMultasDePrueba } from '../apoyo/modulos.js';
 import { crearAuthBearer, crearAuthAdmin } from '../../src/comun/auth.js';
 
 const RUTAS = {
@@ -33,7 +33,7 @@ async function levantar({ fuentes }) {
   try {
     const app = crearApp({
       circulacion: crearModuloCirculacion({ repositorio: crearRepositorioCirculacionMemoria() }),
-      multas: { repo: crearRepoMultasMemoria(), fuentes, consultasPorMinuto: 50 },
+      multas: moduloMultasDePrueba({ fuentes, consultasPorMinuto: 50 }),
       authBearer: crearAuthBearer({ secreto: SECRETO }),
       authAdmin: crearAuthAdmin(['admin']),
       peticionesPorMinuto: 1000,
@@ -56,7 +56,7 @@ before(async () => {
     },
   }).listen(0);
   const fuenteCdmx = crearFuenteCdmx({ baseUrl: `http://127.0.0.1:${portal.address().port}` });
-  conPortal = await levantar({ fuentes: { cdmx: fuenteCdmx } });
+  conPortal = await levantar({ fuentes: { CMX: fuenteCdmx } });
   sinFuentes = await levantar({ fuentes: {} });
 });
 after(() => {

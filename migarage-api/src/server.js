@@ -5,8 +5,11 @@ import { crearRepositorioCirculacionMysql } from './contextos/circulacion/infrae
 import { crearRepositorioCirculacionMemoria } from './contextos/circulacion/infraestructura/persistencia/RepositorioCirculacionMemoria.js';
 import { crearFuenteContingencia } from './contextos/circulacion/infraestructura/externos/FuenteContingenciaHttp.js';
 import { iniciarMonitor } from './contextos/circulacion/infraestructura/monitor-contingencias.js';
-import { crearRepoMultasMysql } from './modulos/multas/repo-mysql.js';
-import { crearRepoMultasMemoria } from './modulos/multas/repo-memoria.js';
+import { crearModuloMultas } from './contextos/multas/infraestructura/modulo.js';
+import { crearRepositorioConsultasMysql } from './contextos/multas/infraestructura/persistencia/RepositorioConsultasMysql.js';
+import { crearRepositorioConsultasMemoria } from './contextos/multas/infraestructura/persistencia/RepositorioConsultasMemoria.js';
+import { crearRegistroMultasMysql } from './contextos/multas/infraestructura/persistencia/RegistroMultasMysql.js';
+import { crearRegistroMultasMemoria } from './contextos/multas/infraestructura/persistencia/RegistroMultasMemoria.js';
 
 const demoMode = process.env.DEMO_MODE === 'true';
 const pool = demoMode ? null : crearPool();
@@ -17,9 +20,14 @@ const circulacion = crearModuloCirculacion({
   fuenteContingencia: crearFuenteContingencia(),
 });
 
+const multas = crearModuloMultas({
+  repositorioConsultas: demoMode ? crearRepositorioConsultasMemoria() : crearRepositorioConsultasMysql({ pool }),
+  registro: demoMode ? crearRegistroMultasMemoria() : crearRegistroMultasMysql({ pool }),
+});
+
 const app = crearApp({
   circulacion,
-  multas: { repo: demoMode ? crearRepoMultasMemoria() : crearRepoMultasMysql({ pool }) },
+  multas,
   saludBd: () => demoMode ? Promise.resolve() : pool.query('SELECT 1'),
 });
 

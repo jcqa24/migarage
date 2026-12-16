@@ -4,7 +4,7 @@ import jwt from 'jsonwebtoken';
 import { crearApp } from '../../src/app.js';
 import { crearRepositorioCirculacionMemoria } from '../../src/contextos/circulacion/infraestructura/persistencia/RepositorioCirculacionMemoria.js';
 import { crearModuloCirculacion } from '../../src/contextos/circulacion/infraestructura/modulo.js';
-import { crearRepoMultasMemoria } from '../../src/modulos/multas/repo-memoria.js';
+import { moduloMultasDePrueba } from '../apoyo/modulos.js';
 import { crearAuthBearer, crearAuthAdmin } from '../../src/comun/auth.js';
 
 const SECRETO = 'secreto-de-prueba';
@@ -20,7 +20,7 @@ before(() => {
       reloj: () => horaActual,
       fuenteContingencia: { url: 'x', leer: async () => lectura },
     }),
-    multas: { repo: crearRepoMultasMemoria(), fuentes: {} },
+    multas: moduloMultasDePrueba(),
     authBearer: crearAuthBearer({ secreto: SECRETO }),
     authAdmin: crearAuthAdmin(['admin']),
   });

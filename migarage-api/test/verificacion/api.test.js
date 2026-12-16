@@ -5,7 +5,7 @@ import jwt from 'jsonwebtoken';
 import { crearApp } from '../../src/app.js';
 import { crearRepositorioCirculacionMemoria } from '../../src/contextos/circulacion/infraestructura/persistencia/RepositorioCirculacionMemoria.js';
 import { crearModuloCirculacion } from '../../src/contextos/circulacion/infraestructura/modulo.js';
-import { crearRepoMultasMemoria } from '../../src/modulos/multas/repo-memoria.js';
+import { moduloMultasDePrueba } from '../apoyo/modulos.js';
 import { crearAuthBearer, crearAuthAdmin } from '../../src/comun/auth.js';
 import { RepositorioCalendariosMemoria } from '../../src/contextos/verificacion/infraestructura/persistencia/RepositorioCalendariosMemoria.js';
 
@@ -20,7 +20,7 @@ before(() => {
   });
   server = crearApp({
     circulacion: crearModuloCirculacion({ repositorio: crearRepositorioCirculacionMemoria() }),
-    multas: { repo: crearRepoMultasMemoria(), fuentes: {} },
+    multas: moduloMultasDePrueba(),
     verificacion: { repositorio },
     authBearer: crearAuthBearer({ secreto: SECRETO }),
     authAdmin: crearAuthAdmin(['admin']),
