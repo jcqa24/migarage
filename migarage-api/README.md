@@ -1,10 +1,10 @@
 # migarage-api
 
-API de la app Migarage. Un solo servicio, con consultas limitadas por ahora a Ciudad de México:
+API de la app Migarage. Un solo servicio para Ciudad de México y Morelos:
 
 - **circulación**: dice si un vehículo circula en CDMX (Hoy No Circula, contingencias Fase I/II, horario 05:00–22:00, zona `America/Mexico_City`).
 - **multas**: consulta infracciones de CDMX en el portal de la SAF (con CAPTCHA que teclea el usuario) y de Morelos en el registro estatal importado desde su CSV oficial.
-- **consulta general**: agrega circulación, días restringidos, multas CDMX y calendario de verificación 2027 en una sola respuesta.
+- **consulta vehicular**: agrega circulación, días restringidos, multas (CDMX o Morelos) y calendario de verificación 2027 en una sola respuesta.
 - **verificación**: sirve el calendario 2027 de CDMX desde el mismo servidor.
 
 Stack: Node ≥ 22, Express 5, MySQL 8 / MariaDB (`mysql2`). El diseño completo está en [docs/DISENO.md](docs/DISENO.md).
@@ -55,7 +55,7 @@ Va detrás de nginx con HTTPS. Usa `proxy_read_timeout 60s`, porque el portal de
 |---|---|
 | `/v1/circulacion/...`, `/v1/multas/...`, `/v1/verificacion/...` | `Authorization: Bearer <JWT del backend de la app>` (HS256 con `JWT_SECRET` o RS256/ES256 con `JWT_PUBLIC_KEY`) |
 | `/v1/multas/admin/...` | `X-Admin-Key` (importación del registro de Morelos) |
-| `/v1/consulta-general/...` | El mismo JWT; se reenvía a circulación/multas y se valida aquí antes de consultar calendario. |
+| `/v1/consulta-vehicular/...` | El mismo JWT |
 | `/v1/circulacion/admin/...` | `X-Admin-Key: <una de ADMIN_API_KEYS>` |
 | `/salud` | pública |
 
@@ -162,7 +162,7 @@ Respuesta `201`: `{ importacion_id, estado, estatus, estado_fuente, leidas, inse
 
 ### Consulta desde la página integrada
 
-La consulta general y el formulario están limitados a Ciudad de México (`CMX`). Las consultas de multas usan el portal de la SAF y pueden requerir que la persona resuelva su CAPTCHA.
+El formulario usa `/v1/consulta-vehicular` y permite placas de Ciudad de México o Morelos. Las multas de CDMX usan el portal de la SAF y pueden requerir que la persona resuelva su CAPTCHA; las de Morelos salen del registro importado.
 
 En Flutter: `Image.memory(base64Decode(r['captcha']['base64']))`. Usa un timeout HTTP de unos 30 s en el paso 2.
 
@@ -190,41 +190,59 @@ Estados con calendario de verificación disponible: `{ "total": 1, "datos": [{ "
 
 Errores: `PLACA_REQUERIDA` / `PLACA_INVALIDA` · `ESTADO_REQUERIDO` / `ESTADO_INVALIDO` / `ESTADO_NO_SOPORTADO` · `TIPO_VEHICULO_REQUERIDO` / `TIPO_VEHICULO_INVALIDO` · `MUNICIPIO_INVALIDO`, todos 400.
 
-## Consulta general
+## Consulta vehicular
 
-### `GET /v1/consulta-general/estados`
+Una placa, todos los servicios a la vez. Llama en el mismo proceso a los casos de uso de circulación, multas y verificación (ya no hace peticiones HTTP a la propia API).
 
-Devuelve el mismo catálogo que `GET /v1/verificacion/estados`.
+### `GET /v1/consulta-vehicular/estados`
 
-### `POST /v1/consulta-general/placa`
+`{ "verificacion": { "total", "datos": [{ "clave", "nombre" }] }, "multas": { "total", "datos": [{ "clave", "nombre", "fuente", "tipo" }] } }`
 
-Recibe una placa y consulta en paralelo circulación actual, los próximos 30 días restringidos, multas CDMX y el calendario de verificación. Los errores de cada API se devuelven dentro de su sección para permitir resultados parciales.
+### `POST /v1/consulta-vehicular/placa`
 
 ```json
 {
   "placa": "ABC1234",
   "holograma": "1",
+  "discapacidad": false,
   "estado_registro": "CMX",
+  "estado_multas": "MOR",
   "tipo_vehiculo": "particular",
   "municipio": ""
 }
 ```
 
-`holograma` es obligatorio (`00`, `0`, `1`, `2` o `exento`). Por ahora, `estado_registro` y `estado_multas` aceptan solo `CMX`. `tipo_vehiculo` acepta `particular` (por defecto), `transporte_publico` o `carga`.
+- `holograma` es obligatorio (`00`, `0`, `1`, `2` o `exento`).
+- `estado_registro` es el estado que emitió las placas (por defecto `CMX`). Rige el calendario de verificación, que por ahora solo existe para CDMX: con otro estado, esa sección queda `no_disponible` (`ESTADO_NO_SOPORTADO`). Hoy No Circula se consulta siempre, porque aplica a cualquier auto que circule en CDMX.
+- `estado_multas` es dónde buscar multas (`CMX` o `MOR`). Si no se envía, se usa `estado_registro`. Si se envía uno sin fuente, responde `400 ESTADO_NO_SOPORTADO`.
+- `tipo_vehiculo`: `particular` (por defecto), `transporte_publico` o `carga`.
 
-La respuesta tiene `estado_general` (`completo`, `parcial` o `no_disponible`) y `servicios` con `circulacion`, `dias_no_circula`, `multas`, `verificacion` y `tenencia`. Multas puede venir en estado `requiere_captcha`.
-
-### `POST /v1/consulta-general/multas/{consulta_id}/captcha`
-
-Continúa una consulta de multas iniciada por la ruta general:
+Respuesta:
 
 ```json
-{ "captcha": "K7P2Q" }
+{
+  "placa": "ABC1234", "consultado_en": "…", "estado_general": "parcial",
+  "servicios": {
+    "circulacion":     { "estado": "consultado", "datos": { … } },
+    "dias_no_circula": { "estado": "consultado", "datos": { … } },
+    "multas":          { "estado": "requiere_captcha", "datos": { "consulta_id", "captcha", … } },
+    "verificacion":    { "estado": "no_disponible", "error": { "codigo", "mensaje" } },
+    "tenencia":        { "estado": "sin_fuente", "mensaje": "…" }
+  }
+}
 ```
 
-La consulta general obtiene la verificación del calendario servido en el mismo proceso. `MIGARAGE_INTERNAL_URL` permite cambiar la URL interna de este servicio (por defecto `http://127.0.0.1:$PORT`, puerto 3006). `CONSULTA_GENERAL_TIMEOUT_MS` ajusta el timeout por cada servicio (25 segundos por defecto). Ya no es necesario iniciar `verification-calendar-api-2027` por separado ni configurar `VERIFICATION_API_URL`.
+- Cada sección es `consultado`, `requiere_captcha` o `no_disponible`. Sus `datos` tienen la misma forma que la ruta propia del servicio (`/v1/circulacion/consultas`, `/v1/circulacion/dias-no-circula`, `/v1/multas/consultas`, `/v1/verificacion/calendario`). Un servicio que falla no tumba la consulta.
+- `estado_general`: `completo` solo si todos los servicios tienen datos definitivos. Multas consultadas sin `cobertura: "completa"` o pendientes de CAPTCHA cuentan como incompletas: `parcial`. `no_disponible` (HTTP 503) si ninguno respondió.
+- Cada consulta cuenta para el límite de consultas de multas por usuario (`MULTAS_CONSULTAS_POR_MIN`), compartido con `POST /v1/multas/consultas`.
 
-No hay una API independiente de tenencias. El agregador informa el dato solo cuando viene incluido en la respuesta de multas; de otro modo devuelve `tenencia.estado: "sin_fuente"`.
+Errores de la solicitud (400 salvo indicación): `PLACA_REQUERIDA` / `PLACA_INVALIDA` · `HOLOGRAMA_REQUERIDO` (422) / `HOLOGRAMA_INVALIDO` · `ESTADO_INVALIDO` / `ESTADO_NO_SOPORTADO` · `TIPO_VEHICULO_INVALIDO` · `DISCAPACIDAD_INVALIDA` · `DEMASIADAS_PETICIONES` (429).
+
+### `POST /v1/consulta-vehicular/multas/{consulta_id}/captcha`
+
+Continúa las multas que quedaron en `requiere_captcha`. Body `{ "captcha": "K7P2Q" }`; responde igual que `POST /v1/multas/consultas/{consulta_id}/captcha` (`200` con el resultado o `422` con un CAPTCHA nuevo). `CONSULTA_ID_INVALIDO` / `CAPTCHA_REQUERIDO` 400.
+
+No hay una fuente independiente de tenencias: `tenencia` se informa solo cuando viene en la consulta de multas (portal CDMX); de otro modo es `{ "estado": "sin_fuente" }`.
 
 ## Administración de circulación (`X-Admin-Key`)
 
@@ -244,14 +262,16 @@ Las reglas viven en las tablas `reglas_*` y se cachean 60 s (`REGLAS_TTL_SEG`). 
 ```
 src/
   server.js  app.js
-  compartido/dominio/   Placa, Holograma, EntidadFederativa, ErrorDominio
+  compartido/
+    dominio/            Placa, Holograma, EntidadFederativa, TipoVehiculo, ErrorDominio
+    infraestructura/    traducción de errores de dominio a HTTP
   contextos/            arquitectura hexagonal: dominio/ · aplicacion/ · infraestructura/ (ver contextos/README.md)
-    verificacion/
-  comun/     auth, errores, placa, límites, ttl-store        (en migración)
-  db/        pool compartido y migraciones
+    verificacion/       calendario de verificación
     circulacion/        Hoy No Circula, contingencias, suspensiones y reglas (con monitor de contingencias)
     multas/             portal SAF CDMX (CAPTCHA) y registro importado de Morelos
-  modulos/consulta-general/                                         (en migración)
+    consulta-vehicular/ orquesta los demás contextos en una sola consulta
+  comun/     auth, errores, límites, ttl-store                 (en migración)
+  db/        pool compartido y ejecutor de migraciones
 BD/Juan/     migraciones AAAA_MM_DD_<nombre>_up.sql / _down.sql
 test/        arquitectura, compartido/, verificacion/, circulacion/, multas/ (con portal simulado), consulta-vehicular/
 public/      página web servida por la API cuando SERVIR_FRONTEND=true

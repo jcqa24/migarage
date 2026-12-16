@@ -12,7 +12,7 @@ import { crearLimitador, quien } from '../../../../comun/limite.js';
 /** @typedef {ReturnType<typeof import('../../aplicacion/casos-de-uso.js').crearCasosMultas>} CasosMultas */
 
 /** @param {Awaited<ReturnType<CasosMultas['iniciarConsulta']>>} r */
-function aJson(r) {
+export function resultadoAJson(r) {
   if (r.estatus === 'completada') return { estatus: 'completada', desde_cache: r.desdeCache, ...r.resultado };
   return {
     estatus: 'requiere_captcha',
@@ -23,13 +23,16 @@ function aJson(r) {
   };
 }
 
+/** Límite de consultas nuevas por usuario; lo comparten /v1/multas y la consulta vehicular. @param {number} max */
+export const crearLimiteConsultas = (max) =>
+  crearLimitador({ max, nombre: 'multas', mensaje: 'Demasiadas consultas de multas. Espera un minuto.' });
+
 /**
  * @param {CasosMultas} casos
- * @param {{ consultasPorMinuto: number }} opciones
+ * @param {{ limiteConsultas: import('express').RequestHandler }} opciones
  */
-export function crearRutasPublicas(casos, { consultasPorMinuto }) {
+export function crearRutasPublicas(casos, { limiteConsultas }) {
   const router = express.Router();
-  const limiteConsultas = crearLimitador({ max: consultasPorMinuto, nombre: 'multas', mensaje: 'Demasiadas consultas de multas. Espera un minuto.' });
 
   router.get('/estados', (_req, res) => {
     const datos = casos.estadosDisponibles().map((e) => ({ clave: e.entidad.clave, nombre: e.entidad.nombre, fuente: e.fuente, tipo: e.tipo }));
@@ -40,18 +43,18 @@ export function crearRutasPublicas(casos, { consultasPorMinuto }) {
   router.post('/consultas', limiteConsultas, async (req, res) => {
     const b = req.body ?? {};
     const r = await casos.iniciarConsulta({ estado: b.estado, placa: b.placa, forzar: b.forzar === true, usuario: quien(req) });
-    res.status(r.estatus === 'requiere_captcha' ? 202 : 200).json(aJson(r));
+    res.status(r.estatus === 'requiere_captcha' ? 202 : 200).json(resultadoAJson(r));
   });
 
   // Paso 2. Body: { captcha }
   router.post('/consultas/:id/captcha', async (req, res) => {
     const r = await casos.resolverCaptcha({ consultaId: req.params.id, captcha: req.body?.captcha, usuario: quien(req) });
-    res.status(r.estatus === 'requiere_captcha' ? 422 : 200).json(aJson(r));
+    res.status(r.estatus === 'requiere_captcha' ? 422 : 200).json(resultadoAJson(r));
   });
 
   // Último resultado sin CAPTCHA. Query: ?estado=CMX
   router.get('/:placa', async (req, res) => {
-    res.json(aJson(await casos.ultimoResultado({ estado: req.query.estado, placa: req.params.placa, usuario: quien(req) })));
+    res.json(resultadoAJson(await casos.ultimoResultado({ estado: req.query.estado, placa: req.params.placa, usuario: quien(req) })));
   });
 
   return router;

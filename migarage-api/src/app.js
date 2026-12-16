@@ -1,4 +1,4 @@
-// API de Migarage: un solo servicio con los contextos circulación, verificación, multas y consulta general.
+// API de Migarage: un solo servicio con los contextos circulación, verificación, multas y consulta vehicular.
 import express from 'express';
 import { randomUUID } from 'node:crypto';
 import { fileURLToPath } from 'node:url';
@@ -6,8 +6,8 @@ import { readFile } from 'node:fs/promises';
 import { crearAuthBearer, crearAuthAdmin } from './comun/auth.js';
 import { crearLimitador } from './comun/limite.js';
 import { manejadorErrores, rutaNoEncontrada } from './comun/errores.js';
-import { crearModuloConsultaGeneral } from './modulos/consulta-general/rutas.js';
 import { crearModuloVerificacion } from './contextos/verificacion/infraestructura/modulo.js';
+import { crearModuloConsultaVehicular } from './contextos/consulta-vehicular/infraestructura/modulo.js';
 
 /**
  * @param {object} deps
@@ -33,8 +33,8 @@ export function crearApp({
 }) {
   if (!circulacion?.rutasPublicas) throw new Error('crearApp requiere el módulo de circulación (crearModuloCirculacion).');
   if (!multas?.rutasPublicas) throw new Error('crearApp requiere el módulo de multas (crearModuloMultas).');
-  const consultaGeneral = crearModuloConsultaGeneral();
   const verificacion = crearModuloVerificacion(depsVerificacion);
+  const consultaVehicular = crearModuloConsultaVehicular({ circulacion, multas, verificacion });
 
   const app = express();
   app.disable('x-powered-by');
@@ -72,7 +72,7 @@ export function crearApp({
   app.use('/v1/circulacion', authBearer, limiteGeneral, circulacion.rutasPublicas);
   app.use('/v1/multas/admin', authAdmin, multas.rutasAdmin);
   app.use('/v1/multas', authBearer, limiteGeneral, multas.rutasPublicas);
-  app.use('/v1/consulta-general', authBearer, limiteGeneral, consultaGeneral);
+  app.use('/v1/consulta-vehicular', authBearer, limiteGeneral, consultaVehicular.rutas);
 
   app.use(rutaNoEncontrada);
   app.use(manejadorErrores);

@@ -2,7 +2,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { ErrorDominio } from '../../src/compartido/dominio/ErrorDominio.js';
-import { TipoVehiculo } from '../../src/contextos/verificacion/dominio/TipoVehiculo.js';
+import { TipoVehiculo } from '../../src/compartido/dominio/TipoVehiculo.js';
 import { PeriodoVerificacion } from '../../src/contextos/verificacion/dominio/PeriodoVerificacion.js';
 import { determinarVerificacion } from '../../src/contextos/verificacion/dominio/calendario.js';
 import { crearCasosVerificacion } from '../../src/contextos/verificacion/aplicacion/casos-de-uso.js';

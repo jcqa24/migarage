@@ -6,6 +6,40 @@ import express from 'express';
 
 /** @typedef {ReturnType<typeof import('../../aplicacion/casos-de-uso.js').crearCasosCirculacion>} CasosCirculacion */
 
+/** @param {Awaited<ReturnType<CasosCirculacion['consultarCirculacion']>>} r */
+export function consultaAJson(r) {
+  return {
+    placa: r.vehiculo.placa.valor,
+    holograma: r.vehiculo.holograma.valor,
+    fuente_holograma: r.fuenteHolograma,
+    fecha: r.fecha,
+    dia: r.dia,
+    hora: r.hora,
+    zona_horaria: r.zonaHoraria,
+    circula: r.circula,
+    restriccion_en_el_dia: r.restriccionEnElDia,
+    horario_restriccion: r.horarioRestriccion,
+    motivos: r.motivos,
+    contingencia: r.contingencia,
+    programa_suspendido: r.programaSuspendido,
+  };
+}
+
+/** @param {Awaited<ReturnType<CasosCirculacion['calcularDiasNoCircula']>>} r */
+export function diasAJson(r) {
+  return {
+    placa: r.vehiculo.placa.valor,
+    holograma: r.vehiculo.holograma.valor,
+    fuente_holograma: r.fuenteHolograma,
+    regla: r.regla,
+    horario_restriccion: r.horarioRestriccion,
+    desde: r.desde,
+    hasta: r.hasta,
+    dias_no_circula: r.diasNoCircula,
+    nota: r.nota,
+  };
+}
+
 /** @param {CasosCirculacion} casos */
 export function crearRutasPublicas(casos) {
   const router = express.Router();
@@ -13,39 +47,13 @@ export function crearRutasPublicas(casos) {
   // ¿Circula? Body: { placa, holograma, discapacidad?, fecha?: AAAA-MM-DD, hora?: HH:MM }
   router.post('/consultas', async (req, res) => {
     const b = req.body ?? {};
-    const r = await casos.consultarCirculacion({ placa: b.placa, holograma: b.holograma, discapacidad: b.discapacidad, fecha: b.fecha, hora: b.hora });
-    res.json({
-      placa: r.vehiculo.placa.valor,
-      holograma: r.vehiculo.holograma.valor,
-      fuente_holograma: r.fuenteHolograma,
-      fecha: r.fecha,
-      dia: r.dia,
-      hora: r.hora,
-      zona_horaria: r.zonaHoraria,
-      circula: r.circula,
-      restriccion_en_el_dia: r.restriccionEnElDia,
-      horario_restriccion: r.horarioRestriccion,
-      motivos: r.motivos,
-      contingencia: r.contingencia,
-      programa_suspendido: r.programaSuspendido,
-    });
+    res.json(consultaAJson(await casos.consultarCirculacion({ placa: b.placa, holograma: b.holograma, discapacidad: b.discapacidad, fecha: b.fecha, hora: b.hora })));
   });
 
   // Días en que no circula. Body: { placa, holograma, discapacidad?, desde?: AAAA-MM-DD, dias?: 1..90 }
   router.post('/dias-no-circula', async (req, res) => {
     const b = req.body ?? {};
-    const r = await casos.calcularDiasNoCircula({ placa: b.placa, holograma: b.holograma, discapacidad: b.discapacidad, desde: b.desde, dias: b.dias });
-    res.json({
-      placa: r.vehiculo.placa.valor,
-      holograma: r.vehiculo.holograma.valor,
-      fuente_holograma: r.fuenteHolograma,
-      regla: r.regla,
-      horario_restriccion: r.horarioRestriccion,
-      desde: r.desde,
-      hasta: r.hasta,
-      dias_no_circula: r.diasNoCircula,
-      nota: r.nota,
-    });
+    res.json(diasAJson(await casos.calcularDiasNoCircula({ placa: b.placa, holograma: b.holograma, discapacidad: b.discapacidad, desde: b.desde, dias: b.dias })));
   });
 
   return router;

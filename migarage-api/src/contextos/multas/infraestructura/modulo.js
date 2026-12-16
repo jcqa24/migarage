@@ -5,7 +5,7 @@ import { crearFuenteCdmx } from './externos/cdmx/FuenteCdmx.js';
 import { crearFuenteRegistro } from './externos/FuenteRegistro.js';
 import { conLimiteDeConcurrencia } from './externos/limite-portal.js';
 import { crearAlmacenPendientesMemoria } from './almacen-pendientes.js';
-import { crearRutasPublicas, crearRutasAdmin } from './http/rutas.js';
+import { crearRutasPublicas, crearRutasAdmin, crearLimiteConsultas } from './http/rutas.js';
 
 /** @typedef {import('../aplicacion/puertos.js').FuenteMultas} FuenteMultas */
 
@@ -46,9 +46,11 @@ export function crearModuloMultas({
     ttlCacheMs,
     ttlSesionMs,
   });
+  const limiteConsultas = crearLimiteConsultas(consultasPorMinuto);
   return {
     casos,
-    rutasPublicas: crearRutasPublicas(casos, { consultasPorMinuto }),
+    limiteConsultas,
+    rutasPublicas: crearRutasPublicas(casos, { limiteConsultas }),
     rutasAdmin: crearRutasAdmin(casos, { limiteCsv }),
     salud: async () => ({ fuentes: casos.estadosDisponibles().map((e) => ({ estado: e.entidad.clave, tipo: e.tipo })) }),
   };

@@ -1,4 +1,4 @@
-import { ErrorDominio } from '../../../compartido/dominio/ErrorDominio.js';
+import { ErrorDominio } from './ErrorDominio.js';
 
 /** @typedef {'particular' | 'transporte_publico' | 'carga'} ValorTipoVehiculo */
 

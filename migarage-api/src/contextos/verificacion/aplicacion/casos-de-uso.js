@@ -1,7 +1,7 @@
 import { ErrorDominio } from '../../../compartido/dominio/ErrorDominio.js';
 import { EntidadFederativa } from '../../../compartido/dominio/EntidadFederativa.js';
 import { Placa } from '../../../compartido/dominio/Placa.js';
-import { TipoVehiculo } from '../dominio/TipoVehiculo.js';
+import { TipoVehiculo } from '../../../compartido/dominio/TipoVehiculo.js';
 import { determinarVerificacion } from '../dominio/calendario.js';
 
 /** @typedef {import('./puertos.js').RepositorioCalendarios} RepositorioCalendarios */

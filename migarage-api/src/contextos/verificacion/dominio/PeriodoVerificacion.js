@@ -1,5 +1,5 @@
 import { ErrorDominio } from '../../../compartido/dominio/ErrorDominio.js';
-import { TIPOS_VEHICULO } from './TipoVehiculo.js';
+import { TIPOS_VEHICULO } from '../../../compartido/dominio/TipoVehiculo.js';
 
 /** @typedef {'programada' | 'exento' | 'voluntaria' | 'pendiente' | 'no_aplica' | 'desconocido'} EstatusVerificacion */
 

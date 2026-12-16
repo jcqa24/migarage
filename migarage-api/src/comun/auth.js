@@ -18,7 +18,7 @@ export function crearAuthBearer({
   if (!clave) {
     // En producción no se permite arrancar sin clave. En desarrollo las consultas quedan abiertas.
     if (produccion) throw new Error('[auth] Falta JWT_SECRET o JWT_PUBLIC_KEY (obligatorio con NODE_ENV=production).');
-    console.warn('[auth] JWT_SECRET/JWT_PUBLIC_KEY no configurados: /v1/circulacion, /v1/verificacion, /v1/multas y /v1/consulta-general sin autenticación (solo desarrollo).');
+    console.warn('[auth] JWT_SECRET/JWT_PUBLIC_KEY no configurados: /v1/circulacion, /v1/verificacion, /v1/multas y /v1/consulta-vehicular sin autenticación (solo desarrollo).');
     return (_req, _res, next) => next();
   }
   const algorithms = clavePublica ? ['RS256', 'ES256'] : ['HS256'];
