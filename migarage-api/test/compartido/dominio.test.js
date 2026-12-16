@@ -1,0 +1,59 @@
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { Placa } from '../../src/compartido/dominio/Placa.js';
+import { Holograma } from '../../src/compartido/dominio/Holograma.js';
+import { EntidadFederativa } from '../../src/compartido/dominio/EntidadFederativa.js';
+import { ErrorDominio } from '../../src/compartido/dominio/ErrorDominio.js';
+
+/** @param {() => unknown} fn @param {string} codigo */
+const fallaCon = (fn, codigo) => assert.throws(fn, (e) => e instanceof ErrorDominio && e.codigo === codigo);
+
+test('Placa: normaliza mayúsculas, espacios y guiones', () => {
+  const p = Placa.crear(' abc-12 34 ');
+  assert.equal(p.valor, 'ABC1234');
+  assert.equal(String(p), 'ABC1234');
+  assert.equal(JSON.stringify({ p }), '{"p":"ABC1234"}');
+});
+
+test('Placa: de 5 a 8 caracteres alfanuméricos con al menos un dígito', () => {
+  for (const ok of ['AB123', 'ABC1234', 'ABCD1234', '12345']) assert.equal(Placa.crear(ok).valor, ok);
+  fallaCon(() => Placa.crear(undefined), 'PLACA_REQUERIDA');
+  fallaCon(() => Placa.crear(' - '), 'PLACA_REQUERIDA');
+  for (const mal of ['AB12', 'ABCDE12345', 'ABCDEFG', 'ABC.123', 'ÑAB123']) fallaCon(() => Placa.crear(mal), 'PLACA_INVALIDA');
+});
+
+test('Placa: terminación es el último dígito, aunque termine en letra', () => {
+  assert.equal(Placa.crear('ABC1234').terminacion, '4');
+  assert.equal(Placa.crear('123ABC').terminacion, '3');
+});
+
+test('Placa: es inmutable y se compara por valor', () => {
+  const p = Placa.crear('ABC1234');
+  assert.ok(p.equals(Placa.crear('abc-1234')));
+  assert.ok(!p.equals(Placa.crear('ABC1235')));
+  assert.throws(() => { /** @type {any} */ (p).otra = 1; }, TypeError);
+});
+
+test('Holograma: acepta los cinco valores y distingue requerido de inválido', () => {
+  for (const v of ['00', '0', '1', '2', 'exento']) assert.equal(Holograma.crear(v).valor, v);
+  assert.equal(Holograma.crear(' EXENTO ').valor, 'exento');
+  assert.equal(Holograma.crear(1).valor, '1');
+  assert.ok(Holograma.crear('exento').esExento);
+  assert.ok(!Holograma.crear('00').esExento);
+  fallaCon(() => Holograma.crear(''), 'HOLOGRAMA_REQUERIDO');
+  fallaCon(() => Holograma.crear(null), 'HOLOGRAMA_REQUERIDO');
+  fallaCon(() => Holograma.crear('3'), 'HOLOGRAMA_INVALIDO');
+});
+
+test('EntidadFederativa: claves ISO, alias y catálogo de 32', () => {
+  assert.equal(EntidadFederativa.crear('cmx').clave, 'CMX');
+  assert.equal(EntidadFederativa.crear('cdmx').nombre, 'Ciudad de México');
+  assert.equal(EntidadFederativa.crear('EdoMex').clave, 'MEX');
+  assert.equal(EntidadFederativa.crear('MOR').nombre, 'Morelos');
+  assert.ok(EntidadFederativa.crear('cdmx').equals(EntidadFederativa.crear('CMX')));
+  assert.deepEqual(JSON.parse(JSON.stringify(EntidadFederativa.crear('MOR'))), { clave: 'MOR', nombre: 'Morelos' });
+  assert.equal(EntidadFederativa.todas().length, 32);
+  fallaCon(() => EntidadFederativa.crear(''), 'ESTADO_REQUERIDO');
+  fallaCon(() => EntidadFederativa.crear('XYZ'), 'ESTADO_INVALIDO');
+  fallaCon(() => EntidadFederativa.crear('toString'), 'ESTADO_INVALIDO');
+});

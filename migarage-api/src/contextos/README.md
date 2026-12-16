@@ -1,0 +1,21 @@
+# Contextos delimitados
+
+Cada carpeta es un contexto de negocio con tres capas:
+
+```
+<contexto>/
+  dominio/          entidades, objetos de valor y reglas puras. Sin Express, MySQL ni node:.
+  aplicacion/       casos de uso y puertos (contratos en JSDoc que la infraestructura implementa).
+  infraestructura/  adaptadores: http/ (Express), persistencia/ (MySQL, memoria), externos/ (portales, CSV).
+```
+
+| Contexto | Responsabilidad |
+|---|---|
+| `verificacion/` | Calendario de verificación vehicular |
+| `circulacion/` | Hoy No Circula, contingencias, suspensiones y reglas |
+| `infracciones/` | Multas por estado (CDMX portal SAF, Morelos CSV) |
+| `consulta-vehicular/` | Orquesta los demás contextos en una sola consulta |
+
+Lo común a todos (`Placa`, `Holograma`, `EntidadFederativa`, `ErrorDominio`) vive en `../compartido/dominio/`.
+
+Las dependencias solo apuntan hacia dentro (infraestructura → aplicación → dominio) y un contexto no importa a otro en `dominio/` ni `aplicacion/`. `test/arquitectura.test.js` lo comprueba.
