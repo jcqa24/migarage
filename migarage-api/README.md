@@ -4,8 +4,10 @@ API de la app Migarage. Un solo servicio para Ciudad de México y Morelos:
 
 - **circulación**: dice si un vehículo circula en CDMX (Hoy No Circula, contingencias Fase I/II, horario 05:00–22:00, zona `America/Mexico_City`).
 - **multas**: consulta infracciones de CDMX en el portal de la SAF (con CAPTCHA que teclea el usuario) y de Morelos en el registro estatal importado desde su CSV oficial.
-- **consulta vehicular**: agrega circulación, días restringidos, multas (CDMX o Morelos) y calendario de verificación 2027 en una sola respuesta.
-- **verificación**: sirve el calendario 2027 de CDMX desde el mismo servidor.
+- **consulta vehicular**: agrega circulación, días restringidos, multas (CDMX o Morelos) y calendario de verificación en una sola respuesta.
+- **flota**: guarda las placas de los clientes y las sincroniza a diario a la 1:00; de ahí lee la app multas, tenencia y REPUVE ([docs/flota.md](docs/flota.md)).
+- **notificaciones**: aviso push diario a cada cliente sobre si sus autos circulan hoy ([docs/notificaciones.md](docs/notificaciones.md)).
+- **verificación**: sirve el calendario oficial de CDMX (hoy el de 2026, mientras no se publique el de 2027) desde el mismo servidor.
 
 Stack: Node ≥ 22, Express 5, MySQL 8 / MariaDB (`mysql2`). El diseño completo está en [docs/DISENO.md](docs/DISENO.md).
 
@@ -47,21 +49,31 @@ npm run db:up               # aplica las migraciones de BD/Juan (*_up.sql)
 pm2 start npm --name migarage-api -- start   # puerto 3006 por defecto
 ```
 
+> **Antes de subir a producción:** `AUTH_DESACTIVADA=false` (o sin definir), `NODE_ENV=production` y el `JWT_SECRET` del SIGEV de producción. `AUTH_DESACTIVADA=true` es solo para pruebas: deja entrar sin token como el cliente `AUTH_CLIENTE_PRUEBA`, y con `NODE_ENV=production` la API no arranca.
+
 Va detrás de nginx con HTTPS. Usa `proxy_read_timeout 60s`, porque el portal de multas puede tardar hasta 20 s. Con `NODE_ENV=production` el servicio no arranca si falta la clave JWT, y no sirve la página de prueba.
 
 ## Autenticación
 
 | Rutas | Mecanismo |
 |---|---|
-| `/v1/circulacion/...`, `/v1/multas/...`, `/v1/verificacion/...` | `Authorization: Bearer <JWT del backend de la app>` (HS256 con `JWT_SECRET` o RS256/ES256 con `JWT_PUBLIC_KEY`) |
+| `/v1/circulacion/...`, `/v1/multas/...`, `/v1/verificacion/...`, `/v1/repuve/...` | `Authorization: Bearer <JWT del backend de la app>` (HS256 con `JWT_SECRET` o RS256/ES256 con `JWT_PUBLIC_KEY`) |
 | `/v1/multas/admin/...` | `X-Admin-Key` (importación del registro de Morelos) |
-| `/v1/consulta-vehicular/...` | El mismo JWT |
+| `/v1/consulta-vehicular/...`, `/v1/flota/...` | El mismo JWT |
+| `/v1/notificaciones/admin/...` | `X-Admin-Key` (vista previa y envío de avisos) |
+| `/v1/flota/admin/...` | `X-Admin-Key` (alta de vehículos, sincronización y CAPTCHA del operador) |
 | `/v1/circulacion/admin/...` | `X-Admin-Key: <una de ADMIN_API_KEYS>` |
 | `/salud` | pública |
 
 Límites por usuario (`sub` del JWT): 60 peticiones/min en general y 5 consultas nuevas de multas/min. Además, como máximo 3 peticiones simultáneas al portal en todo el servicio.
 
 Errores, siempre con el mismo formato: `{ "error": { "codigo": "...", "mensaje": "..." } }`. Cada respuesta trae el encabezado `X-Request-Id`.
+
+### Una consulta externa por día
+
+El portal de multas CDMX y el proveedor REPUVE se consultan **como máximo una vez al día por vehículo**. Un resultado confirmado se guarda (`multas_consultas`, `repuve_consultas`) y se entrega a cualquier usuario que pregunte por la misma placa ese día, con `desde_cache: true`; a partir de la medianoche de CDMX la siguiente petición vuelve a consultar la fuente. Los fallos no se guardan como resultado: la siguiente petición reintenta. No hay forma de forzar una consulta nueva desde la API.
+
+Circulación (Hoy No Circula), verificación y multas de Morelos no consultan fuentes externas por petición: se calculan con las reglas, el calendario y el registro importado, por lo que siempre reflejan el último cambio (p. ej. una contingencia activada a media tarde).
 
 ## Circulación
 
@@ -98,16 +110,18 @@ Errores: `PLACA_REQUERIDA` / `PLACA_INVALIDA` / `HOLOGRAMA_INVALIDO` / `FECHA_IN
 
 ## Multas
 
+> Las consultas en vivo (`POST /v1/multas/consultas`, su paso de CAPTCHA y `POST /v1/repuve/consultas`) responden `409 CONSULTA_EN_VIVO_DESHABILITADA` salvo con `CONSULTAS_EN_VIVO=true`: la app lee lo guardado en `/v1/flota`.
+
 ### 1) `POST /v1/multas/consultas`
 
 ```json
-{ "placa": "ABC-1234", "estado": "CMX", "forzar": false }
+{ "placa": "ABC-1234", "estado": "CMX" }
 ```
 
 `estado` es la clave ISO (`CMX`, `MOR`); también acepta `cdmx` o el nombre (`morelos`). Por defecto `CMX`.
 
 - `202`: `{ "estatus": "requiere_captcha", "consulta_id": "uuid", "captcha": { "mime", "base64", "data_uri" }, "expira_en_segundos": 240 }`
-- `200`: resultado guardado de hace menos de 30 min (`desde_cache: true`). Con `"forzar": true` se ignora la caché.
+- `200`: ya hay un resultado de hoy (día de CDMX) para esa placa (`desde_cache: true`): no se abre el portal ni se pide CAPTCHA.
 - Con `MOR` la respuesta es siempre `200` sin CAPTCHA: se busca en el registro importado.
 
 ### 2) `POST /v1/multas/consultas/{consulta_id}/captcha`
@@ -181,18 +195,43 @@ Estados con calendario de verificación disponible: `{ "total": 1, "datos": [{ "
 ```json
 {
   "estado": { "clave": "CMX", "nombre": "Ciudad de México", "base": "estado_registro" },
-  "placa": "ABC1234", "tipo_vehiculo": "particular", "municipio": null, "anio": 2027,
-  "verificacion": { "estatus": "pendiente", "terminacion": "4", "periodo": null, "tipo_programa": null, "fuente": null, "mensaje": "No hay un periodo 2027 cargado..." }
+  "placa": "ABC1234", "tipo_vehiculo": "particular", "municipio": null, "anio": 2026,
+  "verificacion": { "estatus": "programada", "terminacion": "4", "periodo": { "inicio": "2026-09-01", "fin": "2026-10-31" }, "tipo_programa": "semestral", "fuente": "Gaceta Oficial de la Ciudad de México No. 1892, 1 de julio de 2026: ...", "mensaje": "Con holograma \"00\" vigente no se verifica en este semestre (numeral 5.1 del programa)." }
 }
 ```
 
-`estatus`: `programada`, `exento`, `voluntaria`, `pendiente`, `no_aplica` o `desconocido`. Sin un periodo cargado la respuesta es `pendiente`: nunca se inventan fechas ni se interpreta la falta de datos como exención. Los periodos se cargan en `src/contextos/verificacion/infraestructura/persistencia/calendarios-2027.js`, siempre con su `fuente` oficial; un periodo mal cargado impide arrancar la API.
+`estatus`: `programada`, `exento`, `voluntaria`, `pendiente`, `no_aplica` o `desconocido`. Sin un periodo cargado la respuesta es `pendiente`: nunca se inventan fechas ni se interpreta la falta de datos como exención. Los periodos se cargan en `src/contextos/verificacion/infraestructura/persistencia/calendarios-<año>.js`, siempre con su `fuente` oficial; un periodo mal cargado impide arrancar la API. El año que se consulta es 2026 (`VERIFICACION_ANIO` lo cambia). Con dos semestres en el año, se devuelve el periodo vigente o el próximo; si ya pasaron ambos, el último.
 
 Errores: `PLACA_REQUERIDA` / `PLACA_INVALIDA` · `ESTADO_REQUERIDO` / `ESTADO_INVALIDO` / `ESTADO_NO_SOPORTADO` · `TIPO_VEHICULO_REQUERIDO` / `TIPO_VEHICULO_INVALIDO` · `MUNICIPIO_INVALIDO`, todos 400.
 
+## REPUVE
+
+Consulta en el REPUVE por placa, NIV, NCI o folio a través de un **proveedor con acceso autorizado** (`REPUVE_API_URL`, `REPUVE_API_KEY`). No automatiza el portal ciudadano ni su CAPTCHA. Sin proveedor configurado responde `SIN_FUENTE` (409). El contrato HTTP del proveedor es un ejemplo: ajústalo en `src/contextos/repuve/infraestructura/externos/FuenteRepuveHttp.js`. Cada consulta (también las fallidas) se guarda en `repuve_consultas` con el usuario y la respuesta cruda, que la API no expone. Límite por usuario: `REPUVE_CONSULTAS_POR_MIN` (5). Un vehículo se consulta al proveedor una vez al día; el resto de las peticiones de ese día reciben el mismo resultado con `desde_cache: true`.
+
+### `POST /v1/repuve/consultas`
+
+Body `{ "tipo_busqueda": "placa" | "niv" | "nci" | "folio", "valor": "ABC1234" }`. Responde `200`:
+
+```json
+{
+  "consulta_id": 12, "tipo_busqueda": "placa", "valor": "ABC1234",
+  "estatus": "completada", "proveedor": "proveedor_repuve_autorizado",
+  "vehiculo": { "marca": "...", "modelo": "..." }, "alertas": [], "mensaje": "...", "error": null,
+  "consultado_en": "2026-12-19T18:00:00.000Z", "actualizado_en": "2026-12-19T18:00:01.000Z"
+}
+```
+
+`estatus`: `completada` o `no_encontrado`, solo si el proveedor lo confirma; una respuesta ambigua es `RESPUESTA_NO_RECONOCIDA` (502), nunca "sin reportes". Si el proveedor falla, el error incluye `consulta_id` y la consulta queda `fallida`: `REPUVE_NO_DISPONIBLE` / `RESPUESTA_NO_RECONOCIDA` 502 · `TIEMPO_AGOTADO` 504.
+
+### `GET /v1/repuve/consultas/{consulta_id}` · `GET /v1/repuve/historial/{tipo}/{valor}`
+
+Una consulta guardada (`ID_INVALIDO` 400, `CONSULTA_NO_ENCONTRADA` 404) y las últimas 50 del mismo vehículo, más reciente primero (`{ tipo_busqueda, valor, total, datos }`).
+
+Errores de validación (400): `TIPO_BUSQUEDA_REQUERIDO` / `TIPO_BUSQUEDA_INVALIDO` · `VALOR_REQUERIDO` · `PLACA_INVALIDA` / `NIV_INVALIDO` / `NCI_INVALIDO` / `FOLIO_INVALIDO`.
+
 ## Consulta vehicular
 
-Una placa, todos los servicios a la vez. Llama en el mismo proceso a los casos de uso de circulación, multas y verificación (ya no hace peticiones HTTP a la propia API).
+Una placa, todos los servicios a la vez. Circulación y verificación se calculan al momento; **multas, tenencia y REPUVE se leen de lo que guardó la sincronización diaria**, solo para placas que el cliente registró en `/v1/flota/vehiculos`. Por eso ya no devuelve `requiere_captcha`: lo que se dice abajo del CAPTCHA aplica solo si se arma la API sin el contexto `flota`.
 
 ### `GET /v1/consulta-vehicular/estados`
 
@@ -227,12 +266,14 @@ Respuesta:
     "dias_no_circula": { "estado": "consultado", "datos": { … } },
     "multas":          { "estado": "requiere_captcha", "datos": { "consulta_id", "captcha", … } },
     "verificacion":    { "estado": "no_disponible", "error": { "codigo", "mensaje" } },
-    "tenencia":        { "estado": "sin_fuente", "mensaje": "…" }
+    "tenencia":        { "estado": "sin_fuente", "mensaje": "…" },
+    "repuve":          { "estado": "consultado", "datos": { "consulta_id", "estatus", "vehiculo", "alertas", "desde_cache", … } }
   }
 }
 ```
 
-- Cada sección es `consultado`, `requiere_captcha` o `no_disponible`. Sus `datos` tienen la misma forma que la ruta propia del servicio (`/v1/circulacion/consultas`, `/v1/circulacion/dias-no-circula`, `/v1/multas/consultas`, `/v1/verificacion/calendario`). Un servicio que falla no tumba la consulta.
+- Cada sección es `consultado`, `requiere_captcha` o `no_disponible`. Sus `datos` tienen la misma forma que la ruta propia del servicio (`/v1/circulacion/consultas`, `/v1/circulacion/dias-no-circula`, `/v1/multas/consultas`, `/v1/verificacion/calendario`, `/v1/repuve/consultas`). Un servicio que falla no tumba la consulta.
+- `repuve` busca la placa en el REPUVE (reporte de robo en `alertas`). Sin proveedor configurado queda `no_disponible` (`SIN_FUENTE`) y no cuenta para `estado_general`. Usa el mismo resultado del día que `POST /v1/repuve/consultas` (`desde_cache: true`).
 - `estado_general`: `completo` solo si todos los servicios tienen datos definitivos. Multas consultadas sin `cobertura: "completa"` o pendientes de CAPTCHA cuentan como incompletas: `parcial`. `no_disponible` (HTTP 503) si ninguno respondió.
 - Cada consulta cuenta para el límite de consultas de multas por usuario (`MULTAS_CONSULTAS_POR_MIN`), compartido con `POST /v1/multas/consultas`.
 
@@ -240,7 +281,14 @@ Errores de la solicitud (400 salvo indicación): `PLACA_REQUERIDA` / `PLACA_INVA
 
 ### `POST /v1/consulta-vehicular/multas/{consulta_id}/captcha`
 
-Continúa las multas que quedaron en `requiere_captcha`. Body `{ "captcha": "K7P2Q" }`; responde igual que `POST /v1/multas/consultas/{consulta_id}/captcha` (`200` con el resultado o `422` con un CAPTCHA nuevo). `CONSULTA_ID_INVALIDO` / `CAPTCHA_REQUERIDO` 400.
+Continúa las multas que quedaron en `requiere_captcha`. Body `{ "captcha": "K7P2Q" }`. Responde el **informe completo**, con la misma forma que `POST /v1/consulta-vehicular/placa`:
+
+- `200`: `servicios.multas` ya `consultado`; `tenencia` y `estado_general` se recalculan. Circulación, días, verificación y REPUVE son los del primer paso (no se vuelven a consultar ni a pagar).
+- `422`: el texto no coincidió. `servicios.multas` sigue en `requiere_captcha` con un CAPTCHA nuevo y el mismo `consulta_id`; `error` va también en la raíz (`CAPTCHA_INCORRECTO`).
+- `404 CONSULTA_NO_ENCONTRADA`: el informe ya se resolvió, expiró (sesión de multas + 1 min) o es de otro usuario: vuelve a consultar la placa.
+- `CONSULTA_ID_INVALIDO` / `CAPTCHA_REQUERIDO` 400.
+
+El informe pendiente vive en memoria del proceso (como la sesión del CAPTCHA): con varias instancias hay que llevar ambos a Redis.
 
 No hay una fuente independiente de tenencias: `tenencia` se informa solo cuando viene en la consulta de multas (portal CDMX); de otro modo es `{ "estado": "sin_fuente" }`.
 
@@ -271,6 +319,9 @@ src/
     verificacion/       calendario de verificación
     circulacion/        Hoy No Circula, contingencias, suspensiones y reglas (con monitor de contingencias)
     multas/             portal SAF CDMX (CAPTCHA) y registro importado de Morelos
+    repuve/             consulta REPUVE vía proveedor autorizado, con historial
+    flota/              vehículos de los clientes, sincronización diaria y lectura desde la base
+    notificaciones/     avisos push a los clientes
     consulta-vehicular/ orquesta los demás contextos en una sola consulta
 BD/Juan/     migraciones AAAA_MM_DD_<nombre>_up.sql / _down.sql
 test/        arquitectura, compartido/, verificacion/, circulacion/, multas/ (portal simulado y muestras reales), consulta-vehicular/
@@ -296,7 +347,6 @@ DB_USER=root DB_TEST_NAME=migarage_test npm test    # además, integración con 
 
 ## Pendiente antes de ampliar cobertura
 
-1. **Probar MySQL de verdad:** `DB_USER=root DB_TEST_NAME=migarage_test npm test`. Las migraciones de 2026-12-16 y el registro de Morelos en MySQL no se han ejecutado contra una base real.
 1. **Calibrar el parser de multas con una respuesta real con multas** (las muestras reales sin multas ya están en `test/multas/muestras/`). Arranca con `DEBUG_HTML_DIR=./muestras` y ajusta `MAPA` / `interpretar()` en `src/contextos/multas/infraestructura/externos/cdmx/FuenteCdmx.js`.
 2. **Validar las reglas de contingencia** contra el programa vigente de la CAMe.
 3. **Monitoreo:** alerta si sube la tasa de `RESPUESTA_NO_RECONOCIDA` (indica que el portal cambió).

@@ -1,4 +1,5 @@
 import { PeriodoVerificacion } from '../../dominio/PeriodoVerificacion.js';
+import { PERIODOS_2026 } from './calendarios-2026.js';
 import { PERIODOS_2027, ENTIDADES_SOPORTADAS } from './calendarios-2027.js';
 
 /** @typedef {import('../../aplicacion/puertos.js').RepositorioCalendarios} RepositorioCalendarios */
@@ -15,7 +16,7 @@ export class RepositorioCalendariosMemoria {
   /**
    * @param {{ periodos?: import('../../dominio/PeriodoVerificacion.js').DatosPeriodo[], entidades?: string[] }} [datos]
    */
-  constructor({ periodos = PERIODOS_2027, entidades = ENTIDADES_SOPORTADAS } = {}) {
+  constructor({ periodos = [...PERIODOS_2026, ...PERIODOS_2027], entidades = ENTIDADES_SOPORTADAS } = {}) {
     this.#periodos = periodos.map((p) => new PeriodoVerificacion(p));
     this.#entidades = [...entidades];
   }

@@ -13,10 +13,11 @@ Unifica en un solo servicio lo que eran cinco proyectos: `circula`, `multas-api`
 | Contrato | Todo bajo `/v1`, en español: rutas, campos (`snake_case`) y códigos de error |
 | Cliente | App Flutter y la página `public/index.html`. Nada estaba en producción, así que el contrato se pudo cambiar |
 | Autenticación | JWT emitido por el **backend propio** de la app; la API solo lo valida. Administración con `X-Admin-Key` |
-| Vehículos del usuario | Viven en otro backend. La app manda `placa`, `holograma` y `discapacidad` en cada consulta |
+| Vehículos del usuario | Se registran en `flota` (`clientes_vehiculos`), por `sub` del JWT. Una tarea diaria a la 1:00 los sincroniza y la app lee de la base, no de las páginas externas ([flota.md](flota.md)) |
 | Estados | CDMX en todos los servicios; Morelos en multas (registro importado). Estado de México no soportado: no hay fuente autorizada ([fuentes-de-multas.md](fuentes-de-multas.md)) |
 | Placa | Una sola regla: 5 a 8 caracteres alfanuméricos con al menos un dígito |
 | Despliegue | 1 instancia (Docker o pm2) detrás de nginx con HTTPS |
+| Consultas externas | Portal SAF y proveedor REPUVE: **una vez al día por vehículo** (día de CDMX). La regla vive en `compartido/dominio/VigenciaDiaria.js` y la aplica cada caso de uso; la caché es el propio historial en MySQL |
 
 ## 2. Contextos
 
@@ -24,8 +25,9 @@ Unifica en un solo servicio lo que eran cinco proyectos: `circula`, `multas-api`
 |---|---|---|
 | `circulacion` | `/v1/circulacion` (+ `/admin`) | Hoy No Circula: reglas, contingencias, suspensiones y monitor de la fuente de contingencias |
 | `multas` | `/v1/multas` (+ `/admin`) | Multas por estado. Fuentes `interactiva` (portal SAF CDMX con CAPTCHA) y `registro` (Morelos, importado de CSV) |
-| `verificacion` | `/v1/verificacion` | Calendario de verificación 2027 (catálogo vacío hasta tener periodos oficiales) |
-| `consulta-vehicular` | `/v1/consulta-vehicular` | Orquesta los otros tres en una sola consulta por placa |
+| `verificacion` | `/v1/verificacion` | Calendario de verificación de CDMX: sirve 2026 (Gaceta Oficial) hasta que se publique el de 2027 |
+| `flota` | `/v1/flota` (+ `/admin`) | Vehículos de los clientes: registro, sincronización diaria contra los demás contextos y lectura de lo guardado |
+| `consulta-vehicular` | `/v1/consulta-vehicular` | Una sola consulta por placa: circulación y verificación al momento; multas y REPUVE desde `flota` |
 
 El núcleo compartido (`src/compartido/dominio`) tiene los conceptos que usan varios contextos: `Placa`, `Holograma`, `EntidadFederativa` (claves ISO 3166-2:MX, alias y nombres sin acentos), `TipoVehiculo` y `ErrorDominio`.
 
@@ -72,7 +74,7 @@ App ◄── 200 {cobertura, total_multas, monto_total, multas[]}   → se guar
 
 - Una `consulta_id` solo la continúa el mismo `sub` del JWT que la creó (`ConsultaPendiente`); para cualquier otro es `404`.
 - Las sesiones del portal (cookies + CSRF) viven en memoria (`TtlStore`, 4 min). Si el proceso se reinicia a mitad de una consulta, la persona vuelve a empezar.
-- Los resultados se guardan en `multas_consultas` (JSON completo) y `multas_detalle`; la caché de 30 min sale de ahí y sobrevive reinicios.
+- Los resultados se guardan en `multas_consultas` (JSON completo) y `multas_detalle`; de ahí sale el resultado del día (ver abajo) y sobrevive reinicios.
 
 ### Registro importado (Morelos)
 
@@ -89,12 +91,13 @@ Todas las fuentes responden con la misma forma más `cobertura` (`completa`, `pa
 ## 5. Autenticación y límites
 
 - **Bearer JWT** en todo `/v1` salvo `/admin`: HS256 (`JWT_SECRET`) o RS256/ES256 (`JWT_PUBLIC_KEY`), más `JWT_ISSUER` y `JWT_AUDIENCE`. En producción el arranque falla si no hay clave.
-- **X-Admin-Key** en `/v1/circulacion/admin` y `/v1/multas/admin`, comparada en tiempo constante.
+- **X-Admin-Key** en `/v1/circulacion/admin`, `/v1/multas/admin` y `/v1/flota/admin`, comparada en tiempo constante.
 - **Límites por `sub`** (en memoria):
   - 60 peticiones/min en general;
   - 5 consultas nuevas de multas/min, compartidas entre `/v1/multas/consultas` y `/v1/consulta-vehicular/placa`;
   - como máximo 3 consultas simultáneas al portal SAF en todo el servicio.
 - nginx agrega un límite por IP como segunda barrera.
+- **Una consulta externa por vehículo y día.** Multas CDMX y REPUVE reutilizan el último resultado confirmado si es del mismo día de CDMX, para cualquier usuario; no existe `forzar`. Multas lo revisa también al resolver un CAPTCHA (otra persona pudo completar la misma placa mientras tanto) y REPUVE une las peticiones simultáneas del mismo vehículo en una sola llamada al proveedor (en memoria: con varias instancias haría falta un candado compartido). Los fallos no se reutilizan. Circulación y verificación no se cachean: no llaman a nada externo por petición y deben reflejar una contingencia en cuanto se registra.
 
 ## 6. Datos (un solo MySQL)
 
@@ -103,13 +106,14 @@ Todas las fuentes responden con la misma forma más `cobertura` (`completa`, `pa
 | `2026_11_30_crear_tablas_circula` / `_reglas` | `vehiculos`, `contingencias`, `suspensiones`, `reglas_*` |
 | `2026_12_07_crear_tablas_multas` | `multas_consultas`, `multas_detalle` |
 | `2026_12_16_crear_tablas_multas_registro` | `multas_fuentes_registro`, `multas_registro`, `multas_importaciones`; cambia `estado` `'cdmx'` → `'CMX'` |
+| `2026_12_22_crear_tablas_vehiculos_clientes` | `clientes_vehiculos`, `multas`, `repuve_consultas`, `verificacion_boletas` |
 
 ## 7. Pendiente antes de producción
 
 1. **Probar los adaptadores MySQL contra una base real:** `DB_USER=root DB_TEST_NAME=migarage_test npm test`. Las migraciones de 2026-12-16 y `RegistroMultasMysql` no se han ejecutado contra MySQL.
 2. **Calibrar el parser de la SAF con una respuesta real con multas** (`DEBUG_HTML_DIR`). Hoy hay muestras reales sin multas en `test/multas/muestras/`.
 3. **Validar las reglas de contingencia** contra el programa vigente de la CAMe.
-4. **Cargar el calendario de verificación 2027** cuando se publique oficialmente.
+4. **Cargar el calendario de verificación 2027** cuando se publique oficialmente y poner `VERIFICACION_ANIO=2027` (hoy se sirve el de 2026).
 5. **Actualizar la app Flutter** al contrato `/v1` en español.
 
 ## 8. Riesgos

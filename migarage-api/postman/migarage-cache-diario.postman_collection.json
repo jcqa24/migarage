@@ -1,0 +1,411 @@
+{
+  "info": {
+    "name": "Migarage · caché diario",
+    "schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json",
+    "description": "Comprueba que el portal de multas CDMX y el proveedor REPUVE se consultan una sola vez al día por vehículo. Ver postman/README.md."
+  },
+  "event": [
+    {
+      "listen": "prerequest",
+      "script": {
+        "type": "text/javascript",
+        "exec": [
+          "// Firma dos JWT HS256 (usuario A y usuario B) con jwt_secret: el mismo valor que JWT_SECRET del servidor.",
+          "const secreto = pm.collectionVariables.get('jwt_secret') || pm.environment.get('jwt_secret');",
+          "if (!secreto) throw new Error('Define la variable jwt_secret (el JWT_SECRET con que arrancó la API).');",
+          "const b64url = (wa) => CryptoJS.enc.Base64.stringify(wa).replace(/=+$/, '').replace(/\\+/g, '-').replace(/\\//g, '_');",
+          "const parte = (o) => b64url(CryptoJS.enc.Utf8.parse(JSON.stringify(o)));",
+          "const firmar = (sub) => {",
+          "  const ahora = Math.floor(Date.now() / 1000);",
+          "  const cabeza = parte({ alg: 'HS256', typ: 'JWT' });",
+          "  const cuerpo = parte({ sub, iat: ahora, exp: ahora + 600 });",
+          "  return `${cabeza}.${cuerpo}.${b64url(CryptoJS.HmacSHA256(`${cabeza}.${cuerpo}`, secreto))}`;",
+          "};",
+          "pm.variables.set('token_a', firmar('postman-a'));",
+          "pm.variables.set('token_b', firmar('postman-b'));"
+        ]
+      }
+    }
+  ],
+  "variable": [
+    {
+      "key": "base_url",
+      "value": "http://localhost:3006"
+    },
+    {
+      "key": "proveedor_url",
+      "value": "http://localhost:3999"
+    },
+    {
+      "key": "jwt_secret",
+      "value": ""
+    },
+    {
+      "key": "placa_repuve",
+      "value": "PMN1234"
+    },
+    {
+      "key": "placa_repuve_variante",
+      "value": "pmn-1234"
+    },
+    {
+      "key": "placa_multas",
+      "value": ""
+    },
+    {
+      "key": "captcha",
+      "value": ""
+    },
+    {
+      "key": "repuve_consulta_id",
+      "value": ""
+    },
+    {
+      "key": "multas_consulta_id",
+      "value": ""
+    }
+  ],
+  "item": [
+    {
+      "name": "1 · REPUVE (automático, proveedor falso)",
+      "item": [
+        {
+          "name": "0. Reiniciar contador del proveedor falso",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('proveedor falso encendido', () => pm.response.to.have.status(200));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [],
+            "url": "{{proveedor_url}}/reiniciar",
+            "description": "Pone en cero el contador del proveedor falso (postman/proveedor-repuve-falso.js)."
+          }
+        },
+        {
+          "name": "1. Usuario A consulta la placa (va al proveedor)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('200', () => pm.response.to.have.status(200));",
+                  "const j = pm.response.json();",
+                  "pm.test('consulta nueva: desde_cache = false', () => pm.expect(j.desde_cache).to.eql(false));",
+                  "pm.test('estatus completada', () => pm.expect(j.estatus).to.eql('completada'));",
+                  "pm.collectionVariables.set('repuve_consulta_id', j.consulta_id);"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{token_a}}"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": "{{base_url}}/v1/repuve/consultas",
+            "description": "Primera consulta del día: la API llama al proveedor y guarda el resultado.",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"tipo_busqueda\": \"placa\",\n  \"valor\": \"{{placa_repuve}}\"\n}"
+            }
+          }
+        },
+        {
+          "name": "2. Usuario B, misma placa escrita distinto (desde caché)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('200', () => pm.response.to.have.status(200));",
+                  "const j = pm.response.json();",
+                  "pm.test('desde_cache = true', () => pm.expect(j.desde_cache).to.eql(true));",
+                  "pm.test('es la misma consulta pagada', () => pm.expect(j.consulta_id).to.eql(Number(pm.collectionVariables.get('repuve_consulta_id'))));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{token_b}}"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": "{{base_url}}/v1/repuve/consultas",
+            "description": "Otro usuario, misma placa en minúsculas y con guion: recibe el resultado de hoy.",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"tipo_busqueda\": \"placa\",\n  \"valor\": \"{{placa_repuve_variante}}\"\n}"
+            }
+          }
+        },
+        {
+          "name": "3. Usuario B, misma placa (REPUVE desde caché)",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{token_b}}"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": "{{base_url}}/v1/repuve/consultas",
+            "description": "Segundo usuario, mismo día: recibe el resultado guardado sin volver a llamar al proveedor.",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"tipo_busqueda\": \"placa\",\n  \"valor\": \"{{placa_repuve}}\"\n}"
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('200', () => pm.response.to.have.status(200));",
+                  "pm.test('sale del caché del día', () => pm.expect(pm.response.json().desde_cache).to.be.true);"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "4. Historial: una sola consulta guardada",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('200', () => pm.response.to.have.status(200));",
+                  "pm.test('total = 1', () => pm.expect(pm.response.json().total).to.eql(1));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{token_a}}"
+              }
+            ],
+            "url": "{{base_url}}/v1/repuve/historial/placa/{{placa_repuve}}",
+            "description": ""
+          }
+        },
+        {
+          "name": "5. El proveedor recibió UNA llamada",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "const j = pm.response.json();",
+                  "const placa = pm.collectionVariables.get('placa_repuve');",
+                  "pm.test(`proveedor llamado 1 vez para ${placa}`, () => pm.expect(j.por_valor[placa]).to.eql(1));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": "{{proveedor_url}}/llamadas",
+            "description": ""
+          }
+        }
+      ]
+    },
+    {
+      "name": "2 · Multas CDMX (manual, portal real)",
+      "item": [
+        {
+          "name": "1. Usuario A inicia la consulta (CAPTCHA)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('202 (pide CAPTCHA) o 200 (ya hay resultado de hoy)', () => pm.expect(pm.response.code).to.be.oneOf([200, 202]));",
+                  "",
+                  "const j = pm.response.json();",
+                  "if (j.estatus === 'requiere_captcha') {",
+                  "  pm.collectionVariables.set('multas_consulta_id', j.consulta_id);",
+                  "  pm.visualizer.set(`<p>Escribe este texto en la variable <b>captcha</b> y envía \"2. Enviar CAPTCHA\":</p>",
+                  "    <img src=\"{{img}}\" style=\"height:80px;image-rendering:pixelated\"><p>consulta_id: {{id}}</p>`,",
+                  "    { img: j.captcha.data_uri, id: j.consulta_id });",
+                  "}"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{token_a}}"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": "{{base_url}}/v1/multas/consultas",
+            "description": "Consulta el portal SAF real. Mira la pestaña Visualize para ver el CAPTCHA. Si responde 200 con desde_cache=true, esa placa ya se consultó hoy.",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"placa\": \"{{placa_multas}}\",\n  \"estado\": \"CMX\"\n}"
+            }
+          }
+        },
+        {
+          "name": "2. Enviar CAPTCHA",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('200 (resuelto) o 422 (CAPTCHA incorrecto, trae otro)', () => pm.expect(pm.response.code).to.be.oneOf([200, 422]));",
+                  "if (pm.response.code === 200) pm.test('consulta nueva: desde_cache = false', () => pm.expect(pm.response.json().desde_cache).to.eql(false));",
+                  "",
+                  "const j = pm.response.json();",
+                  "if (j.estatus === 'requiere_captcha') {",
+                  "  pm.collectionVariables.set('multas_consulta_id', j.consulta_id);",
+                  "  pm.visualizer.set(`<p>Escribe este texto en la variable <b>captcha</b> y envía \"2. Enviar CAPTCHA\":</p>",
+                  "    <img src=\"{{img}}\" style=\"height:80px;image-rendering:pixelated\"><p>consulta_id: {{id}}</p>`,",
+                  "    { img: j.captcha.data_uri, id: j.consulta_id });",
+                  "}"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{token_a}}"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": "{{base_url}}/v1/multas/consultas/{{multas_consulta_id}}/captcha",
+            "description": "Si responde 422, mira Visualize: hay un CAPTCHA nuevo para el mismo consulta_id. Cambia la variable captcha y repite.",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"captcha\": \"{{captcha}}\"\n}"
+            }
+          }
+        },
+        {
+          "name": "3. Usuario B, misma placa, con forzar (desde caché, sin CAPTCHA)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('200 sin CAPTCHA', () => pm.response.to.have.status(200));",
+                  "pm.test('desde_cache = true (forzar se ignora)', () => pm.expect(pm.response.json().desde_cache).to.eql(true));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{token_b}}"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": "{{base_url}}/v1/multas/consultas",
+            "description": "",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"placa\": \"{{placa_multas}}\",\n  \"estado\": \"CMX\",\n  \"forzar\": true\n}"
+            }
+          }
+        }
+      ]
+    },
+    {
+      "name": "3 · Circulación (sin caché)",
+      "item": [
+        {
+          "name": "Hoy No Circula (se calcula, no se cachea)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('200', () => pm.response.to.have.status(200));",
+                  "pm.test('sin desde_cache: se calcula en cada petición', () => pm.expect(pm.response.json()).to.not.have.property('desde_cache'));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{token_a}}"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": "{{base_url}}/v1/circulacion/consultas",
+            "description": "",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"placa\": \"{{placa_repuve}}\",\n  \"holograma\": \"1\"\n}"
+            }
+          }
+        }
+      ]
+    }
+  ]
+}

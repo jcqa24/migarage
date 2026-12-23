@@ -87,9 +87,13 @@ test('flujo completo con multas, captcha incorrecto, dueño de la consulta y cac
   assert.equal(j.multas[1].estatus, 'NO PAGADA');
   assert.equal(repoMultas.historial.at(-1).usuario, 'u:u1');
 
-  const c = await post('/v1/multas/consultas', { placa: 'ABC1234' });
+  // El mismo día, cualquier usuario recibe el resultado guardado sin CAPTCHA ni ir al portal,
+  // aunque pida "forzar" (ya no existe).
+  const c = await post('/v1/multas/consultas', { placa: 'ABC1234', forzar: true }, 'otro');
   assert.equal(c.status, 200);
-  assert.equal((await c.json()).desde_cache, true);
+  const jc = await c.json();
+  assert.equal(jc.desde_cache, true);
+  assert.equal(jc.total_multas, 2);
 
   const g = await get('/v1/multas/ABC1234');
   assert.equal(g.status, 200);
@@ -111,11 +115,11 @@ test('placa sin multas', async () => {
 
 test('límite de consultas nuevas por usuario', async () => {
   let ultimo;
-  for (let i = 0; i < 8; i++) ultimo = await post('/v1/multas/consultas', { placa: 'LIM0001', forzar: true }, 'u3');
+  for (let i = 0; i < 8; i++) ultimo = await post('/v1/multas/consultas', { placa: 'LIM0001' }, 'u3');
   assert.equal(ultimo.status, 429);
   assert.equal((await ultimo.json()).error.codigo, 'DEMASIADAS_PETICIONES');
   // otro usuario no se ve afectado
-  assert.equal((await post('/v1/multas/consultas', { placa: 'LIM0001', forzar: true }, 'u4')).status, 202);
+  assert.equal((await post('/v1/multas/consultas', { placa: 'LIM0001' }, 'u4')).status, 202);
 });
 
 test('sirve la página de prueba en desarrollo', async () => {

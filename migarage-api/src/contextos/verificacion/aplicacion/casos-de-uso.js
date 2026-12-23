@@ -34,10 +34,14 @@ function municipioDe(valor) {
   return m;
 }
 
+/** Fecha AAAA-MM-DD en la Ciudad de México. @param {Date} d */
+const fechaCdmx = (d) => d.toLocaleDateString('en-CA', { timeZone: 'America/Mexico_City' });
+
 /**
- * @param {{ repositorio: RepositorioCalendarios, anio: number }} deps
+ * @param {{ repositorio: RepositorioCalendarios, anio: number, ahora?: () => Date }} deps
+ *   ahora: decide qué semestre se muestra cuando hay más de un periodo en el año
  */
-export function crearCasosVerificacion({ repositorio, anio }) {
+export function crearCasosVerificacion({ repositorio, anio, ahora = () => new Date() }) {
   /** @param {EntidadFederativa} entidad */
   async function exigirSoportada(entidad) {
     if (!(await repositorio.entidadesSoportadas()).includes(entidad.clave)) {
@@ -64,7 +68,7 @@ export function crearCasosVerificacion({ repositorio, anio }) {
       await exigirSoportada(entidad);
       const periodos = await repositorio.periodosDe(entidad.clave, anio);
       const verificacion = determinarVerificacion(periodos, {
-        entidad: entidad.clave, anio, tipoVehiculo: tipoVehiculo.valor, terminacion: placa.terminacion, municipio,
+        entidad: entidad.clave, anio, tipoVehiculo: tipoVehiculo.valor, terminacion: placa.terminacion, municipio, hoy: fechaCdmx(ahora()),
       });
       return { entidad, placa, tipoVehiculo, municipio, anio, verificacion };
     },

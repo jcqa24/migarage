@@ -3,6 +3,7 @@
 import { ErrorDominio } from '../../../compartido/dominio/ErrorDominio.js';
 import { EntidadFederativa } from '../../../compartido/dominio/EntidadFederativa.js';
 import { Placa } from '../../../compartido/dominio/Placa.js';
+import { vigenteHoy } from '../../../compartido/dominio/VigenciaDiaria.js';
 import { ConsultaPendiente } from '../dominio/ConsultaPendiente.js';
 import { crearResultado } from '../dominio/resultado.js';
 import { coberturaDeFuente } from '../dominio/cobertura.js';
@@ -26,12 +27,13 @@ const MAX_ERRORES_REPORTADOS = 100;
  * @param {import('./puertos.js').AlmacenPendientes} deps.pendientes
  * @param {import('./puertos.js').RepositorioRegistro | null} [deps.repositorioRegistro]
  * @param {() => string} deps.generarId
- * @param {number} deps.ttlCacheMs    antigüedad máxima de un resultado de portal para reutilizarlo
  * @param {number} deps.ttlSesionMs   vida de una consulta pendiente de CAPTCHA
+ * @param {import('./puertos.js').ResolutorCaptcha | null} [deps.resolutorCaptcha]
+ *   si existe, el operador teclea el CAPTCHA y la consulta se completa en la misma petición
  * @param {() => Date} [deps.ahora]
  */
 export function crearCasosMultas({
-  fuentes, repositorioConsultas, pendientes, repositorioRegistro = null, generarId, ttlCacheMs, ttlSesionMs, ahora = () => new Date(),
+  fuentes, repositorioConsultas, pendientes, repositorioRegistro = null, generarId, ttlSesionMs, resolutorCaptcha = null, ahora = () => new Date(),
 }) {
   /** @param {unknown} estado */
   function fuenteDe(estado) {
@@ -67,6 +69,58 @@ export function crearCasosMultas({
     estatus: 'requiere_captcha', consultaId: p.id, captcha, expiraEnSegundos: Math.floor(ttlSesionMs / 1000),
   });
 
+  /**
+   * Paso 2. Si el CAPTCHA no coincide, devuelve uno nuevo para el mismo id (hasta REINTENTOS_CAPTCHA).
+   * @param {{ consultaId: string, captcha: unknown, usuario: string }} s
+   * @returns {Promise<Completada | RequiereCaptcha>}
+   */
+  async function resolverCaptcha({ consultaId, captcha, usuario }) {
+    const p = await pendientes.obtener(consultaId);
+    if (!p || !p.perteneceA(usuario)) throw new ErrorDominio('CONSULTA_NO_ENCONTRADA', 'La consulta no existe o expiró. Inicia una nueva.');
+    const texto = String(captcha ?? '').trim();
+    if (!texto) throw new ErrorDominio('CAPTCHA_REQUERIDO', 'Envía el texto del CAPTCHA en "captcha".');
+    // Otra persona pudo completar la misma placa mientras esta resolvía su CAPTCHA: no se repite en el portal.
+    const yaHoy = await repositorioConsultas.ultima(p.entidad, p.placa);
+    if (yaHoy && vigenteHoy(yaHoy.consultado_en, ahora())) {
+      await pendientes.eliminar(p.id);
+      return { estatus: 'completada', desdeCache: true, resultado: yaHoy };
+    }
+    const fuente = /** @type {import('./puertos.js').FuenteInteractiva} */ (fuentes[p.entidad]);
+    try {
+      const datos = datosDePortal(await fuente.consultar(p.sesion, p.placa, texto));
+      await pendientes.eliminar(p.id);
+      return await completar({ entidad: EntidadFederativa.crear(p.entidad), fuente, placa: Placa.crear(p.placa), usuario, datos });
+    } catch (e) {
+      if (e instanceof ErrorDominio && (e.codigo === 'CAPTCHA_INCORRECTO' || e.codigo === 'SESION_EXPIRADA') && p.puedeReintentar()) {
+        const { sesion, captcha: nuevo } = await fuente.iniciar();
+        const siguiente = p.conNuevaSesion(sesion);
+        await pendientes.guardar(siguiente);
+        if (nuevo) return { ...pedirCaptcha(siguiente, nuevo), error: { codigo: e.codigo, mensaje: e.message } };
+      }
+      await pendientes.eliminar(p.id);
+      throw e;
+    }
+  }
+
+  /**
+   * Con operador: le pide el texto de cada CAPTCHA (también los nuevos tras un error) hasta completar.
+   * Si no contesta a tiempo, devuelve el CAPTCHA pendiente y el cliente puede seguir con el paso 2.
+   * @param {RequiereCaptcha} r @param {{ entidad: string, placa: string, usuario: string }} c
+   * @returns {Promise<Completada | RequiereCaptcha>}
+   */
+  async function resolverConOperador(r, { entidad, placa, usuario }) {
+    /** @type {Completada | RequiereCaptcha} */
+    let actual = r;
+    while (actual.estatus === 'requiere_captcha' && resolutorCaptcha) {
+      const texto = await resolutorCaptcha.pedirTexto({
+        consultaId: actual.consultaId, entidad, placa, captcha: actual.captcha, expiraEnSegundos: actual.expiraEnSegundos, error: actual.error,
+      });
+      if (!texto) return actual;
+      actual = await resolverCaptcha({ consultaId: actual.consultaId, captcha: texto, usuario });
+    }
+    return actual;
+  }
+
   return {
     /** Estados con consulta de multas y el tipo de fuente de cada uno. */
     estadosDisponibles() {
@@ -75,55 +129,31 @@ export function crearCasosMultas({
 
     /**
      * Paso 1. Un registro importado responde de inmediato; un portal puede pedir CAPTCHA.
-     * @param {{ estado?: unknown, placa: unknown, forzar?: boolean, usuario: string }} s
+     * El portal se consulta como máximo una vez al día por placa: si ya hay un resultado de hoy (CDMX),
+     * se devuelve ese a cualquier usuario, sin abrir sesión ni pedir CAPTCHA.
+     * @param {{ estado?: unknown, placa: unknown, usuario: string }} s
      * @returns {Promise<Completada | RequiereCaptcha>}
      */
-    async iniciarConsulta({ estado, placa: textoPlaca, forzar = false, usuario }) {
+    async iniciarConsulta({ estado, placa: textoPlaca, usuario }) {
       const { entidad, fuente } = fuenteDe(estado);
       const placa = Placa.crear(textoPlaca);
 
       if (fuente.tipo === 'registro') {
         return completar({ entidad, fuente, placa, usuario, datos: await datosDeRegistro(fuente, placa) });
       }
-      if (!forzar) {
-        const previo = await repositorioConsultas.ultima(entidad.clave, placa.valor);
-        if (previo && ahora().getTime() - Date.parse(previo.consultado_en) < ttlCacheMs) {
-          return { estatus: 'completada', desdeCache: true, resultado: previo };
-        }
+      const previo = await repositorioConsultas.ultima(entidad.clave, placa.valor);
+      if (previo && vigenteHoy(previo.consultado_en, ahora())) {
+        return { estatus: 'completada', desdeCache: true, resultado: previo };
       }
       const { sesion, captcha } = await fuente.iniciar();
       if (!captcha) return completar({ entidad, fuente, placa, usuario, datos: datosDePortal(await fuente.consultar(sesion, placa.valor, null)) });
       const pendiente = new ConsultaPendiente({ id: generarId(), entidad: entidad.clave, placa: placa.valor, dueno: usuario, sesion });
       await pendientes.guardar(pendiente);
-      return pedirCaptcha(pendiente, captcha);
+      const r = pedirCaptcha(pendiente, captcha);
+      return resolutorCaptcha ? resolverConOperador(r, { entidad: entidad.clave, placa: placa.valor, usuario }) : r;
     },
 
-    /**
-     * Paso 2. Si el CAPTCHA no coincide, devuelve uno nuevo para el mismo id (hasta REINTENTOS_CAPTCHA).
-     * @param {{ consultaId: string, captcha: unknown, usuario: string }} s
-     * @returns {Promise<Completada | RequiereCaptcha>}
-     */
-    async resolverCaptcha({ consultaId, captcha, usuario }) {
-      const p = await pendientes.obtener(consultaId);
-      if (!p || !p.perteneceA(usuario)) throw new ErrorDominio('CONSULTA_NO_ENCONTRADA', 'La consulta no existe o expiró. Inicia una nueva.');
-      const texto = String(captcha ?? '').trim();
-      if (!texto) throw new ErrorDominio('CAPTCHA_REQUERIDO', 'Envía el texto del CAPTCHA en "captcha".');
-      const fuente = /** @type {import('./puertos.js').FuenteInteractiva} */ (fuentes[p.entidad]);
-      try {
-        const datos = datosDePortal(await fuente.consultar(p.sesion, p.placa, texto));
-        await pendientes.eliminar(p.id);
-        return await completar({ entidad: EntidadFederativa.crear(p.entidad), fuente, placa: Placa.crear(p.placa), usuario, datos });
-      } catch (e) {
-        if (e instanceof ErrorDominio && (e.codigo === 'CAPTCHA_INCORRECTO' || e.codigo === 'SESION_EXPIRADA') && p.puedeReintentar()) {
-          const { sesion, captcha: nuevo } = await fuente.iniciar();
-          const siguiente = p.conNuevaSesion(sesion);
-          await pendientes.guardar(siguiente);
-          if (nuevo) return { ...pedirCaptcha(siguiente, nuevo), error: { codigo: e.codigo, mensaje: e.message } };
-        }
-        await pendientes.eliminar(p.id);
-        throw e;
-      }
-    },
+    resolverCaptcha,
 
     /**
      * Último resultado sin CAPTCHA. Un registro importado se consulta al momento; un portal, desde el historial.

@@ -12,6 +12,7 @@ export function moduloMultasDePrueba(opciones = {}) {
     repositorioConsultas: crearRepositorioConsultasMemoria(),
     registro: crearRegistroMultasMemoria(),
     fuentes: {},
+    resolutorCaptcha: null, // nunca la consola real en pruebas
     ...opciones,
   });
 }

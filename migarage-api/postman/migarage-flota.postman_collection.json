@@ -1,0 +1,679 @@
+{
+  "info": {
+    "name": "Migarage · flota",
+    "schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json",
+    "description": "Vehículos de los clientes: registro, lectura desde la base, boleta de verificación y seguridad. No consulta páginas externas. Ver postman/README.md."
+  },
+  "event": [
+    {
+      "listen": "prerequest",
+      "script": {
+        "type": "text/javascript",
+        "exec": [
+          "// Firma los JWT como lo hace SIGEV, con jwt_secret. Vacío = API con AUTH_DESACTIVADA=true: no hace falta token.",
+          "const secreto = pm.collectionVariables.get('jwt_secret') || pm.environment.get('jwt_secret');",
+          "const b64url = (wa) => CryptoJS.enc.Base64.stringify(wa).replace(/=+$/, '').replace(/\\+/g, '-').replace(/\\//g, '_');",
+          "const parte = (o) => b64url(CryptoJS.enc.Utf8.parse(JSON.stringify(o)));",
+          "const firmar = (sub, datos) => {",
+          "  if (!secreto) return 'sin-firma';",
+          "  const ahora = Math.floor(Date.now() / 1000);",
+          "  const cabeza = parte({ alg: 'HS256', typ: 'JWT' });",
+          "  const cuerpo = parte({ sub, ...datos, iat: ahora, exp: ahora + 600 });",
+          "  return `${cabeza}.${cuerpo}.${b64url(CryptoJS.HmacSHA256(`${cabeza}.${cuerpo}`, secreto))}`;",
+          "};",
+          "const cliente = pm.variables.get('cliente_id');",
+          "const contribuyente = { tipo_usuario: 'contribuyente' };",
+          "pm.variables.set('token_cliente', firmar(cliente, contribuyente));",
+          "pm.variables.set('token_otro', firmar('postman-otro', contribuyente));",
+          "pm.variables.set('token_empleado', firmar(cliente, {}));"
+        ]
+      }
+    }
+  ],
+  "variable": [
+    {
+      "key": "base_url",
+      "value": "http://localhost:3006"
+    },
+    {
+      "key": "jwt_secret",
+      "value": ""
+    },
+    {
+      "key": "admin_key",
+      "value": ""
+    },
+    {
+      "key": "cliente_id",
+      "value": "1"
+    },
+    {
+      "key": "placa_auto",
+      "value": "PMA1234"
+    },
+    {
+      "key": "placa_moto",
+      "value": "PMM12"
+    }
+  ],
+  "item": [
+    {
+      "name": "1 · Placa simulada",
+      "item": [
+        {
+          "name": "Consultar TEST001",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"responde 200\", () => {",
+                  "  pm.response.to.have.status(200);",
+                  "});",
+                  "pm.test(\"trae 2 multas de CDMX\", () => {",
+                  "  const j = pm.response.json();",
+                  "  pm.expect(j.multas.CMX.estado).to.eql('con_multas');",
+                  "  pm.expect(j.multas.CMX.datos).to.have.lengthOf(2);",
+                  "});",
+                  "pm.test(\"Estado de México en 0 y sin fuente\", () => {",
+                  "  const j = pm.response.json();",
+                  "  pm.expect(j.multas.MEX.total).to.eql(0);",
+                  "  pm.expect(j.multas.MEX.estado).to.eql('sin_fuente');",
+                  "});",
+                  "pm.test(\"trae día que no circula, tenencia, REPUVE y verificación\", () => {",
+                  "  const j = pm.response.json();",
+                  "  pm.expect(j.dia_no_circula).to.eql('jueves');",
+                  "  pm.expect(j.tenencia.estado).to.eql('sin_adeudos');",
+                  "  pm.expect(j.repuve.estado).to.eql('sin_reporte');",
+                  "  pm.expect(j.verificacion).to.include.keys('estado', 'semestre', 'boleta', 'periodo');",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "description": "Requiere haber corrido BD/Juan/prueba_placa_simulada.sql con cliente_id = 1.",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{token_cliente}}"
+              }
+            ],
+            "url": "{{base_url}}/v1/flota/vehiculos/TEST001"
+          }
+        },
+        {
+          "name": "Consulta vehicular de TEST001",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"responde 200\", () => {",
+                  "  pm.response.to.have.status(200);",
+                  "});",
+                  "pm.test(\"multas desde la base, sin CAPTCHA\", () => {",
+                  "  const m = pm.response.json().servicios.multas;",
+                  "  pm.expect(m.estado).to.eql('consultado');",
+                  "  pm.expect(m.datos.total_multas).to.eql(2);",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{token_cliente}}"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"placa\": \"TEST001\",\n  \"holograma\": \"1\"\n}"
+            },
+            "url": "{{base_url}}/v1/consulta-vehicular/placa"
+          }
+        }
+      ]
+    },
+    {
+      "name": "2 · Registrar vehículos",
+      "item": [
+        {
+          "name": "Registrar auto",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"responde 201\", () => {",
+                  "  pm.response.to.have.status(201);",
+                  "});",
+                  "pm.test(\"calcula el día y nace sin verificar\", () => {",
+                  "  const j = pm.response.json();",
+                  "  pm.expect(j.dia_no_circula).to.eql('miércoles');",
+                  "  pm.expect(j.verificacion.estado).to.eql('no_verificado');",
+                  "  pm.expect(j.multas.CMX.estado).to.eql('pendiente');",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{token_cliente}}"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"placa\": \"{{placa_auto}}\",\n  \"tipo_vehiculo\": \"auto\",\n  \"holograma\": \"1\",\n  \"estado_registro\": \"CMX\"\n}"
+            },
+            "url": "{{base_url}}/v1/flota/vehiculos"
+          }
+        },
+        {
+          "name": "Registrar moto",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"responde 201\", () => {",
+                  "  pm.response.to.have.status(201);",
+                  "});",
+                  "pm.test(\"sin día que no circula ni verificación\", () => {",
+                  "  const j = pm.response.json();",
+                  "  pm.expect(j.dia_no_circula).to.be.null;",
+                  "  pm.expect(j.verificacion.estado).to.be.null;",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{token_cliente}}"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"placa\": \"{{placa_moto}}\",\n  \"tipo_vehiculo\": \"moto\"\n}"
+            },
+            "url": "{{base_url}}/v1/flota/vehiculos"
+          }
+        },
+        {
+          "name": "Auto sin holograma",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"responde 422\", () => {",
+                  "  pm.response.to.have.status(422);",
+                  "});",
+                  "pm.test(\"código HOLOGRAMA_REQUERIDO\", () => {",
+                  "  pm.expect(pm.response.json().error.codigo).to.eql('HOLOGRAMA_REQUERIDO');",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{token_cliente}}"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"placa\": \"PMX9999\",\n  \"tipo_vehiculo\": \"auto\"\n}"
+            },
+            "url": "{{base_url}}/v1/flota/vehiculos"
+          }
+        },
+        {
+          "name": "Listar mis vehículos",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"responde 200\", () => {",
+                  "  pm.response.to.have.status(200);",
+                  "});",
+                  "pm.test(\"incluye los dos registrados\", () => {",
+                  "  const p = pm.response.json().datos.map((v) => v.placa);",
+                  "  pm.expect(p).to.include.members([pm.variables.get('placa_auto'), pm.variables.get('placa_moto')]);",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{token_cliente}}"
+              }
+            ],
+            "url": "{{base_url}}/v1/flota/vehiculos"
+          }
+        }
+      ]
+    },
+    {
+      "name": "3 · Boleta de verificación",
+      "item": [
+        {
+          "name": "Archivo que no es boleta",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"responde 400\", () => {",
+                  "  pm.response.to.have.status(400);",
+                  "});",
+                  "pm.test(\"código BOLETA_INVALIDA\", () => {",
+                  "  pm.expect(pm.response.json().error.codigo).to.eql('BOLETA_INVALIDA');",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "PUT",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{token_cliente}}"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/pdf"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "esto no es un PDF"
+            },
+            "url": "{{base_url}}/v1/flota/vehiculos/{{placa_auto}}/verificacion/boleta"
+          }
+        },
+        {
+          "name": "Subir boleta",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"responde 200\", () => {",
+                  "  pm.response.to.have.status(200);",
+                  "});",
+                  "pm.test(\"queda verificado\", () => {",
+                  "  const v = pm.response.json().verificacion;",
+                  "  pm.expect(v.estado).to.eql('verificado');",
+                  "  pm.expect(v.boleta.mime).to.eql('application/pdf');",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "PUT",
+            "description": "Para subir una foto o PDF real: Body → binary → elige el archivo.",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{token_cliente}}"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/pdf"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "%PDF-1.4 boleta de prueba"
+            },
+            "url": "{{base_url}}/v1/flota/vehiculos/{{placa_auto}}/verificacion/boleta"
+          }
+        },
+        {
+          "name": "Descargar boleta",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"responde 200\", () => {",
+                  "  pm.response.to.have.status(200);",
+                  "});",
+                  "pm.test(\"es el archivo que se subió\", () => {",
+                  "  pm.expect(pm.response.headers.get('Content-Type')).to.include('application/pdf');",
+                  "  pm.expect(pm.response.text()).to.eql('%PDF-1.4 boleta de prueba');",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{token_cliente}}"
+              }
+            ],
+            "url": "{{base_url}}/v1/flota/vehiculos/{{placa_auto}}/verificacion/boleta"
+          }
+        }
+      ]
+    },
+    {
+      "name": "4 · Seguridad",
+      "item": [
+        {
+          "name": "Otro cliente no ve mi placa",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "// Sin jwt_secret la autenticación está desactivada y esta prueba no aplica.",
+                  "const prueba = (pm.collectionVariables.get('jwt_secret') || pm.environment.get('jwt_secret')) ? pm.test : pm.test.skip;",
+                  "prueba(\"responde 404\", () => {",
+                  "  pm.response.to.have.status(404);",
+                  "});",
+                  "prueba(\"código VEHICULO_NO_ENCONTRADO\", () => {",
+                  "  pm.expect(pm.response.json().error.codigo).to.eql('VEHICULO_NO_ENCONTRADO');",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{token_otro}}"
+              }
+            ],
+            "url": "{{base_url}}/v1/flota/vehiculos/{{placa_auto}}"
+          }
+        },
+        {
+          "name": "Otro cliente no ve mi boleta",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "// Sin jwt_secret la autenticación está desactivada y esta prueba no aplica.",
+                  "const prueba = (pm.collectionVariables.get('jwt_secret') || pm.environment.get('jwt_secret')) ? pm.test : pm.test.skip;",
+                  "prueba(\"responde 404\", () => {",
+                  "  pm.response.to.have.status(404);",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{token_otro}}"
+              }
+            ],
+            "url": "{{base_url}}/v1/flota/vehiculos/{{placa_auto}}/verificacion/boleta"
+          }
+        },
+        {
+          "name": "Un empleado con el mismo id no entra",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "// Sin jwt_secret la autenticación está desactivada y esta prueba no aplica.",
+                  "const prueba = (pm.collectionVariables.get('jwt_secret') || pm.environment.get('jwt_secret')) ? pm.test : pm.test.skip;",
+                  "prueba(\"responde 403\", () => {",
+                  "  pm.response.to.have.status(403);",
+                  "});",
+                  "prueba(\"código SOLO_CONTRIBUYENTES\", () => {",
+                  "  pm.expect(pm.response.json().error.codigo).to.eql('SOLO_CONTRIBUYENTES');",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{token_empleado}}"
+              }
+            ],
+            "url": "{{base_url}}/v1/flota/vehiculos"
+          }
+        },
+        {
+          "name": "Sin token",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "// Sin jwt_secret la autenticación está desactivada y esta prueba no aplica.",
+                  "const prueba = (pm.collectionVariables.get('jwt_secret') || pm.environment.get('jwt_secret')) ? pm.test : pm.test.skip;",
+                  "prueba(\"responde 401\", () => {",
+                  "  pm.response.to.have.status(401);",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": "{{base_url}}/v1/flota/vehiculos"
+          }
+        },
+        {
+          "name": "Consulta en vivo deshabilitada",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"responde 409\", () => {",
+                  "  pm.response.to.have.status(409);",
+                  "});",
+                  "pm.test(\"código CONSULTA_EN_VIVO_DESHABILITADA\", () => {",
+                  "  pm.expect(pm.response.json().error.codigo).to.eql('CONSULTA_EN_VIVO_DESHABILITADA');",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{token_cliente}}"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"placa\": \"{{placa_auto}}\"\n}"
+            },
+            "url": "{{base_url}}/v1/multas/consultas"
+          }
+        },
+        {
+          "name": "Operador: placas que esperan CAPTCHA",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"responde 200\", () => {",
+                  "  pm.response.to.have.status(200);",
+                  "});",
+                  "pm.test(\"es una lista\", () => {",
+                  "  pm.expect(pm.response.json().datos).to.be.an(\"array\");",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "X-Admin-Key",
+                "value": "{{admin_key}}"
+              }
+            ],
+            "url": "{{base_url}}/v1/flota/admin/captchas"
+          }
+        }
+      ]
+    },
+    {
+      "name": "5 · Limpieza",
+      "item": [
+        {
+          "name": "Borrar auto",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"responde 204\", () => {",
+                  "  pm.response.to.have.status(204);",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "DELETE",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{token_cliente}}"
+              }
+            ],
+            "url": "{{base_url}}/v1/flota/vehiculos/{{placa_auto}}"
+          }
+        },
+        {
+          "name": "Borrar moto",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"responde 204\", () => {",
+                  "  pm.response.to.have.status(204);",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "DELETE",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{token_cliente}}"
+              }
+            ],
+            "url": "{{base_url}}/v1/flota/vehiculos/{{placa_moto}}"
+          }
+        },
+        {
+          "name": "El auto ya no existe",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"responde 404\", () => {",
+                  "  pm.response.to.have.status(404);",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{token_cliente}}"
+              }
+            ],
+            "url": "{{base_url}}/v1/flota/vehiculos/{{placa_auto}}"
+          }
+        }
+      ]
+    }
+  ]
+}

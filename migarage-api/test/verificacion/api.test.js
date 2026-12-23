@@ -24,7 +24,7 @@ before(() => {
     contextos: componerContextos({
       circulacion: crearModuloCirculacion({ repositorio: crearRepositorioCirculacionMemoria() }),
       multas: moduloMultasDePrueba(),
-      verificacion: crearModuloVerificacion({ repositorio }),
+      verificacion: crearModuloVerificacion({ repositorio, anio: 2027 }),
     }),
     authBearer: crearAuthBearer({ secreto: SECRETO }),
     authAdmin: crearAuthAdmin(['admin']),

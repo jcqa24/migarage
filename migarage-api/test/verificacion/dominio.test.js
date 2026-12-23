@@ -85,6 +85,29 @@ test('el repositorio en memoria rechaza un catálogo mal cargado al crearse', ()
   assert.throws(() => new RepositorioCalendariosMemoria({ periodos: [{ ...BASE, fuente: '' }] }), { codigo: 'PERIODO_INVALIDO' });
 });
 
-test('el catálogo real de 2027 se carga sin errores', () => {
+test('el catálogo real (2026 y 2027) se carga sin errores', () => {
   assert.ok(new RepositorioCalendariosMemoria());
+});
+
+test('con dos semestres elige el periodo vigente o el próximo; si ya pasaron, el último', () => {
+  const s1 = new PeriodoVerificacion({ ...BASE, inicio: '2027-01-01', fin: '2027-02-28' });
+  const s2 = new PeriodoVerificacion({ ...BASE, inicio: '2027-07-01', fin: '2027-08-31' });
+  const en = (hoy) => determinarVerificacion([s2, s1], { ...CRITERIOS, hoy }).periodo.inicio;
+  assert.equal(en('2027-02-10'), '2027-01-01'); // vigente
+  assert.equal(en('2027-04-15'), '2027-07-01'); // próximo
+  assert.equal(en('2027-12-20'), '2027-07-01'); // ya pasaron ambos
+  assert.equal(determinarVerificacion([s2, s1], CRITERIOS).periodo.inicio, '2027-01-01'); // sin fecha: el primero
+});
+
+test('calendario oficial CDMX 2026: el 17 de diciembre de 2026', async () => {
+  const casos = crearCasosVerificacion({ repositorio: new RepositorioCalendariosMemoria(), anio: 2026, ahora: () => new Date('2026-12-17T18:00:00Z') });
+  const consultar = (placa, tipoVehiculo = 'particular') => casos.consultarCalendario({ estado: 'CMX', placa, tipoVehiculo });
+  const azul = (await consultar('ABC1230')).verificacion; // 9 o 0: noviembre y diciembre
+  assert.deepEqual(azul.periodo, { inicio: '2026-11-01', fin: '2026-12-31' });
+  assert.match(azul.fuente, /No\. 1892/);
+  const amarillo = (await consultar('ABC1235', 'carga')).verificacion; // 5 o 6: ya pasó julio y agosto
+  assert.deepEqual(amarillo.periodo, { inicio: '2026-07-01', fin: '2026-08-31' });
+  const r = await consultar('ABC1231', 'transporte_publico');
+  assert.equal(r.anio, 2026);
+  assert.deepEqual(r.verificacion.periodo, { inicio: '2026-10-01', fin: '2026-11-30' });
 });

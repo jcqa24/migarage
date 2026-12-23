@@ -106,9 +106,11 @@ test('consulta vehicular: agrega los servicios; multas CDMX pide CAPTCHA y se co
   const j = await r.json();
   assert.equal(j.placa, 'ABC1234');
   assert.ok(!Number.isNaN(Date.parse(j.consultado_en)));
-  assert.deepEqual(Object.keys(j.servicios).sort(), ['circulacion', 'dias_no_circula', 'multas', 'tenencia', 'verificacion']);
+  assert.deepEqual(Object.keys(j.servicios).sort(), ['circulacion', 'dias_no_circula', 'multas', 'repuve', 'tenencia', 'verificacion']);
 
-  const { circulacion, dias_no_circula: dias, multas, verificacion, tenencia } = j.servicios;
+  const { circulacion, dias_no_circula: dias, multas, verificacion, tenencia, repuve } = j.servicios;
+  // Sin proveedor REPUVE la sección es informativa y no cuenta para el estado general
+  assert.deepEqual(repuve, { estado: 'no_disponible', error: { codigo: 'SIN_FUENTE', mensaje: 'La consulta REPUVE no está configurada.' } });
   assert.equal(circulacion.estado, 'consultado');
   assert.equal(circulacion.datos.placa, 'ABC1234');
   assert.equal(typeof circulacion.datos.circula, 'boolean');
@@ -116,7 +118,9 @@ test('consulta vehicular: agrega los servicios; multas CDMX pide CAPTCHA y se co
   // Holograma 1 con terminación 4 no circula un día entre semana: en 30 días hay al menos 4
   assert.ok(dias.datos.dias_no_circula.length >= 4);
   assert.equal(verificacion.estado, 'consultado');
-  assert.equal(verificacion.datos.verificacion.estatus, 'pendiente');
+  // Catálogo oficial 2026: terminación 4 verifica en marzo-abril y septiembre-octubre
+  assert.equal(verificacion.datos.verificacion.estatus, 'programada');
+  assert.match(verificacion.datos.verificacion.fuente, /Gaceta Oficial/);
   assert.equal(verificacion.datos.tipo_vehiculo, 'particular');
   assert.equal(tenencia.estado, 'sin_fuente');
   assert.equal(multas.estado, 'requiere_captcha');
@@ -126,18 +130,33 @@ test('consulta vehicular: agrega los servicios; multas CDMX pide CAPTCHA y se co
   const id = multas.datos.consulta_id;
   assert.equal((await pedir(conPortal, RUTAS.captcha(id), { body: { captcha: 'K7P2Q' }, sub: 'otro' })).status, 404);
 
+  // CAPTCHA incorrecto: 422 con el informe completo y un CAPTCHA nuevo en multas
   const mal = await pedir(conPortal, RUTAS.captcha(id), { body: { captcha: 'XXXXX' } });
   assert.equal(mal.status, 422);
   const jmal = await mal.json();
   assert.equal(jmal.error.codigo, 'CAPTCHA_INCORRECTO');
-  assert.equal(jmal.consulta_id, id);
+  assert.equal(jmal.servicios.multas.estado, 'requiere_captcha');
+  assert.equal(jmal.servicios.multas.datos.consulta_id, id);
+  assert.equal(jmal.servicios.circulacion.estado, 'consultado');
 
+  // CAPTCHA correcto: el informe completo con las multas resueltas; el resto es lo del paso 1
   const ok = await pedir(conPortal, RUTAS.captcha(id), { body: { captcha: 'K7P2Q' } });
   assert.equal(ok.status, 200);
   const jm = await ok.json();
-  assert.equal(jm.estado, 'CMX');
-  assert.equal(jm.total_multas, 1);
-  assert.equal(jm.multas[0].folio, '03123456');
+  assert.equal(jm.placa, 'ABC1234');
+  assert.deepEqual(Object.keys(jm.servicios).sort(), ['circulacion', 'dias_no_circula', 'multas', 'repuve', 'tenencia', 'verificacion']);
+  assert.equal(jm.servicios.multas.estado, 'consultado');
+  assert.equal(jm.servicios.multas.datos.estado, 'CMX');
+  assert.equal(jm.servicios.multas.datos.total_multas, 1);
+  assert.equal(jm.servicios.multas.datos.multas[0].folio, '03123456');
+  assert.deepEqual(jm.servicios.circulacion, circulacion);
+  assert.deepEqual(jm.servicios.verificacion, verificacion);
+  assert.deepEqual(jm.servicios.repuve, repuve);
+  assert.equal(jm.servicios.tenencia.estado, 'incluida_en_multas');
+  assert.equal(jm.estado_general, 'completo');
+
+  // Ya resuelta, el informe no se puede volver a pedir con ese id
+  assert.equal((await pedir(conPortal, RUTAS.captcha(id), { body: { captcha: 'K7P2Q' } })).status, 404);
 });
 
 test('consulta vehicular: valida el paso del CAPTCHA', async () => {

@@ -30,6 +30,31 @@
  */
 
 /**
+ * REPUVE por placa (reporte de robo). Solo se consulta si hay proveedor autorizado configurado.
+ * @typedef {object} ConsultorRepuve
+ * @property {() => boolean} disponible
+ * @property {(d: { placa: string, usuario: string }) => Promise<ResultadoServicio>} consultar
+ */
+
+/**
+ * Secciones del informe que no dependen del CAPTCHA de multas.
+ * @typedef {object} ServiciosSinMultas
+ * @property {ResultadoServicio} circulacion
+ * @property {ResultadoServicio} diasNoCircula
+ * @property {ResultadoServicio} verificacion
+ * @property {ResultadoServicio} repuve
+ */
+
+/**
+ * Informes esperando el CAPTCHA de multas, por consulta_id de multas. Deben expirar con la sesión del CAPTCHA.
+ * @typedef {{ usuario: string, placa: string, conRepuve: boolean, otros: ServiciosSinMultas }} InformePendiente
+ * @typedef {object} AlmacenInformes
+ * @property {(consultaId: string, informe: InformePendiente) => Promise<void>} guardar  (re)inicia su expiración
+ * @property {(consultaId: string) => Promise<InformePendiente | null>} obtener
+ * @property {(consultaId: string) => Promise<void>} eliminar
+ */
+
+/**
  * @typedef {object} Bitacora
  * @property {(mensaje: string, error: unknown) => void} error
  */

@@ -5,6 +5,7 @@ const ESTADOS = {
   ESTADO_NO_SOPORTADO: 400,
   HOLOGRAMA_REQUERIDO: 422,
   SIN_FUENTE: 409, // la operación necesita una fuente externa que no está configurada
+  PUSH_DESACTIVADO: 409,
   SIN_CONSULTAS: 404,
   // multas: el portal rechazó lo que envió la persona
   CAPTCHA_INCORRECTO: 422,
@@ -15,6 +16,8 @@ const ESTADOS = {
   RESPUESTA_NO_RECONOCIDA: 502,
   FORMULARIO_NO_ENCONTRADO: 502,
   TIEMPO_AGOTADO: 504,
+  // repuve: el proveedor autorizado falló
+  REPUVE_NO_DISPONIBLE: 502,
   // datos mal cargados en un catálogo o una fuente: es un error nuestro, no de quien consulta
   PERIODO_INVALIDO: 500,
   MULTA_INVALIDA: 500,

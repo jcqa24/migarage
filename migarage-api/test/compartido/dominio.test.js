@@ -61,3 +61,13 @@ test('EntidadFederativa: claves ISO, alias y catálogo de 32', () => {
   fallaCon(() => EntidadFederativa.crear('XYZ'), 'ESTADO_INVALIDO');
   fallaCon(() => EntidadFederativa.crear('toString'), 'ESTADO_INVALIDO');
 });
+
+test('VigenciaDiaria: un resultado vale hasta la medianoche de CDMX (UTC-6), no 24 horas', async () => {
+  const { fechaCdmx, vigenteHoy } = await import('../../src/compartido/dominio/VigenciaDiaria.js');
+  // 23:30 del 20 de diciembre en CDMX = 05:30 UTC del 21
+  assert.equal(fechaCdmx('2026-12-21T05:30:00Z'), '2026-12-20');
+  assert.equal(vigenteHoy('2026-12-20T15:00:00Z', new Date('2026-12-21T05:59:00Z')), true); // 09:00 y 23:59 del mismo día
+  assert.equal(vigenteHoy('2026-12-21T05:59:00Z', new Date('2026-12-21T06:00:00Z')), false); // 23:59 -> 00:00: día nuevo
+  assert.equal(vigenteHoy(null, new Date()), false);
+  assert.equal(vigenteHoy('no es fecha', new Date()), false);
+});

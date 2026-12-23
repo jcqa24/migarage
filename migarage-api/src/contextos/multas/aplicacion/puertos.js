@@ -54,6 +54,13 @@
  */
 
 /**
+ * Una persona del lado del servidor (operador) que lee el CAPTCHA y teclea el texto.
+ * Devuelve null si no hubo respuesta a tiempo; entonces la API responde con el CAPTCHA como siempre.
+ * @typedef {object} ResolutorCaptcha
+ * @property {(d: { consultaId: string, entidad: string, placa: string, captcha: ImagenCaptcha, expiraEnSegundos: number, error?: { codigo: string, mensaje: string } }) => Promise<string | null>} pedirTexto
+ */
+
+/**
  * Escritura del registro importado de multas de un estado.
  * @typedef {object} RepositorioRegistro
  * @property {(entidad: string) => Promise<string>} iniciarImportacion  devuelve el id de la importación

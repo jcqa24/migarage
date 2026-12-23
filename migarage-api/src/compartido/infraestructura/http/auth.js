@@ -1,6 +1,7 @@
 // Autenticación:
 //  - Consultas: Bearer token (JWT) emitido por la app. Se valida con JWT_SECRET (HS256)
 //    o JWT_PUBLIC_KEY (RS256/ES256). Opcionales: JWT_ISSUER, JWT_AUDIENCE.
+//  - Solo pruebas: AUTH_DESACTIVADA=true deja pasar sin token como el cliente AUTH_CLIENTE_PRUEBA. No arranca en producción.
 //  - Administración (vehículos, contingencias, suspensiones, reglas): encabezado X-Admin-Key.
 import jwt from 'jsonwebtoken';
 import { timingSafeEqual } from 'node:crypto';
@@ -13,7 +14,17 @@ export function crearAuthBearer({
   issuer = process.env.JWT_ISSUER || undefined,
   audience = process.env.JWT_AUDIENCE || undefined,
   produccion = process.env.NODE_ENV === 'production',
+  desactivada = process.env.AUTH_DESACTIVADA === 'true',
+  clientePrueba = process.env.AUTH_CLIENTE_PRUEBA || '1',
 } = {}) {
+  if (desactivada) {
+    if (produccion) throw new Error('[auth] AUTH_DESACTIVADA=true no se permite con NODE_ENV=production. Quítala para activar la autenticación.');
+    console.warn(`[auth] AUTENTICACIÓN DESACTIVADA (solo pruebas): toda petición entra como el cliente ${clientePrueba}. Actívala antes de subir a producción: AUTH_DESACTIVADA=false.`);
+    return (req, _res, next) => {
+      req.usuario = { sub: clientePrueba, tipo_usuario: 'contribuyente' };
+      next();
+    };
+  }
   const clave = clavePublica || secreto;
   if (!clave) {
     // En producción no se permite arrancar sin clave. En desarrollo las consultas quedan abiertas.
@@ -34,6 +45,18 @@ export function crearAuthBearer({
       res.status(401).json(err(codigo, 'El token no es válido o ya expiró.'));
     }
   };
+}
+
+/**
+ * Solo clientes de la app. SIGEV firma con el mismo secreto los tokens de sus empleados (users) y de los clientes
+ * (ent_contribuyente), y sus id se repiten: sin esto, el empleado 5 vería los vehículos del contribuyente 5.
+ * Sin autenticación (solo desarrollo) no hay token que revisar.
+ */
+export function soloContribuyentes(req, res, next) {
+  if (req.usuario && req.usuario.tipo_usuario !== 'contribuyente') {
+    return res.status(403).json(err('SOLO_CONTRIBUYENTES', 'Esta ruta es solo para clientes de la app.'));
+  }
+  next();
 }
 
 export function crearAuthAdmin(claves = (process.env.ADMIN_API_KEYS || '').split(',').map((s) => s.trim()).filter(Boolean)) {

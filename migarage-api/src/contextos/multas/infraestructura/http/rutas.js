@@ -39,10 +39,10 @@ export function crearRutasPublicas(casos, { limiteConsultas }) {
     res.json({ total: datos.length, datos });
   });
 
-  // Paso 1. Body: { placa, estado?: 'CMX' | 'MOR' (también 'cdmx'), forzar?: boolean }
+  // Paso 1. Body: { placa, estado?: 'CMX' | 'MOR' (también 'cdmx') }. Un resultado de hoy se reutiliza.
   router.post('/consultas', limiteConsultas, async (req, res) => {
     const b = req.body ?? {};
-    const r = await casos.iniciarConsulta({ estado: b.estado, placa: b.placa, forzar: b.forzar === true, usuario: quien(req) });
+    const r = await casos.iniciarConsulta({ estado: b.estado, placa: b.placa, usuario: quien(req) });
     res.status(r.estatus === 'requiere_captcha' ? 202 : 200).json(resultadoAJson(r));
   });
 
